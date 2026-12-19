@@ -1509,6 +1509,8 @@ fn parse_footprint(
         }
     }
 
+    name_pads_by_net(&mut pads);
+
     // The point the part asks a pick-and-place file to place it by, from the
     // custom fields of this one footprint.
     let (placement_origin, placement_note) =
@@ -1642,6 +1644,31 @@ fn parse_footprint(
     world.ecs_mut().entity_mut(entity).insert(side);
 
     Ok(())
+}
+
+/// Give pads that share a number and not a net a name each.
+///
+/// KiCad puts a net on a pad; this model puts it on a pin name, and every pad of
+/// the name has it. A mounting hole drawn as four pads numbered `1`, each on a
+/// net of its own, came in as four nets that each had all four pads: `check`
+/// called every one unrouted, and the router joined them, 18 shorts on
+/// `stonehenge` of KiCad's own tests.
+///
+/// The pads of the first net keep the number and the others get `_1_2`, `_1_3`:
+/// names a net can list its pins by in the language, which `1#2` is not.
+/// [`Footprint::drawn_number`] takes it off again.
+fn name_pads_by_net(pads: &mut [ParsedPad]) {
+    // Pads on no net share a place here, and so a name: it joins nothing, as a
+    // name is on a net only through a pad that has one.
+    let mut places: HashMap<String, HashMap<Option<NetId>, usize>> = HashMap::new();
+    for pad in pads {
+        let of_number = places.entry(pad.number.clone()).or_default();
+        let next = of_number.len() + 1;
+        let place = *of_number.entry(pad.net_id).or_insert(next);
+        if place > 1 {
+            pad.number = format!("_{}_{place}", pad.number);
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------
