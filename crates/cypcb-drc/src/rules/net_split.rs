@@ -39,7 +39,7 @@ use super::clearance::{
     aabb_distance, component_pads, copper_distance, segment_distance, segment_to_copper_distance,
     Copper, Polygon,
 };
-use super::unrouted_pin::{pad_centre, pad_is_reached, pours_of};
+use super::unrouted_pin::{pad_centre, pad_is_reached, pours_of, Pour};
 use super::DrcRule;
 
 /// Rule for a net whose copper does not join all of its pins.
@@ -161,6 +161,17 @@ struct Feature {
 /// trace width, the same via disc on every layer it passes. A pour counts as
 /// its whole outline.
 pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
+    let pours = pours_of(world);
+    pieces_joined_by(world, &pours)
+}
+
+/// The same with no pour joining anything: for a caller that asks where the
+/// copper of a pour really is, and not only where its outline runs.
+pub fn copper_pieces_without_pours(world: &mut BoardWorld) -> Vec<NetCopper> {
+    pieces_joined_by(world, &[])
+}
+
+fn pieces_joined_by(world: &mut BoardWorld, pours: &[Pour]) -> Vec<NetCopper> {
     let traces: Vec<Trace> = {
         let ecs = world.ecs_mut();
         in_build_order::<&Trace>(ecs).into_iter().cloned().collect()
@@ -169,7 +180,6 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
         let ecs = world.ecs_mut();
         in_build_order::<&Via>(ecs).into_iter().copied().collect()
     };
-    let pours = pours_of(world);
     let components: Vec<_> = {
         let ecs = world.ecs_mut();
         in_build_order::<(
@@ -220,7 +230,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
                     entity: *entity,
                     pin: pad.number.clone(),
                     at,
-                    reached: pad_is_reached(&traces, &vias, &pours, net, pad, &pad_box.copper),
+                    reached: pad_is_reached(&traces, &vias, pours, net, pad, &pad_box.copper),
                 }),
                 layer_mask,
                 bounds: pad_box.copper.bounds(),
@@ -306,7 +316,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
         });
     }
 
-    for pour in &pours {
+    for pour in pours {
         let zone = &pour.zone;
         let Some(features) = zone.net.and_then(|net| by_net.get_mut(&net.id())) else {
             continue;

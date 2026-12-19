@@ -82,6 +82,23 @@ pub fn pins_the_library_cannot_place(world: &mut BoardWorld, library: &Footprint
 /// For each net, collects all pin pads that belong to it by iterating
 /// components and matching pin connections against the footprint library.
 pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> Vec<NetRoute> {
+    ratsnest(world, library, true)
+}
+
+/// The same, with the pads that stand in a pour of their own net among the
+/// rest: for a caller that asks where the copper of the pour really is.
+pub(crate) fn extract_every_pad(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+) -> Vec<NetRoute> {
+    ratsnest(world, library, false)
+}
+
+fn ratsnest(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    pours_connect: bool,
+) -> Vec<NetRoute> {
     let _span = tracing::info_span!("extract_ratsnest").entered();
 
     // Collect component data: (position, rotation_deg, footprint_name, net_connections)
@@ -140,6 +157,9 @@ pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> V
     );
     // Less the ground each gives up to a pour of a higher priority: a pad there
     // has no copper of this one to sit in.
+    if !pours_connect {
+        drawn.clear();
+    }
     let pours: Vec<CoveringPour> = drawn
         .into_iter()
         .map(|(net, zone, outline)| CoveringPour {
