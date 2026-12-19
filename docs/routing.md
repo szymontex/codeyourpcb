@@ -45,12 +45,57 @@ fewer, 50 other clearance rows, 75 pins on no copper, 10 nets in pieces, 31
 holes too near each other, 32 rows at the edge. The shorts that remain on them
 are in the files.
 
-It does not know pours: copper laid across one can cut an island off it, and
-`pour-island` is the one finding that rose, by 38 on those boards. And the
-checker asks the largest clearance of a part's nets round every pad of the part,
-so `mains-sequencer` keeps 57 clearance rows round its relays, with every track
-at least its own class away from every pad
+The checker asks the largest clearance of a part's nets round every pad of the
+part, so `mains-sequencer` keeps 57 clearance rows round its relays, with every
+track at least its own class away from every pad
 (`the_mains_board_keeps_each_class_from_the_pads_of_the_others`).
+
+### Pours
+
+A pour joins the pads its copper reaches, and not every pad inside its outline.
+`Keeps Clear` keeps the copper of each pour on its grid (`legal/poured.rs`): a
+cell is copper when a disc of the pour's least width keeps the pour's clearance
+there. A pad is joined where a spoke from one of its sides ends in that copper,
+or by the copper itself where the pour joins pads solid, and a via of the file
+joins the pours it stands in. What is in pieces after that is an open connection,
+and a way to it may end anywhere in the copper of the pour.
+
+The tracks laid take their part of the pours, so they are filled again when the
+routing is done, and what was cut off is joined, up to six times. The board kept
+is the one with the fewest connections open after its own pours are filled.
+
+For a `.kicad_pcb` the clearance, the least width, the gap and the way pads are
+joined are the ones the zone states, since KiCad fills it by those. Anything else
+is filled by the figures of the house.
+
+The other variants take a pour for its outline. Each board they leave is asked
+the same question before the ranking (`open_round_the_pours`), so none of them
+wins by not knowing what it cut off.
+
+KiCad 10.0.6, after `route --fast` and with the zones filled again, on the 101
+KiCad boards at hand that it opens, on 2026-12-19:
+
+| | before | now |
+|---|---|---|
+| open connections on nets with a pour | 66 | 30 |
+| of these, loose vias of `issue12964`, with no pad | 19 | 19 |
+| `issue2904` | 18 | 0 |
+| `issue21746` | 8 | 1 |
+
+The time grows where a board has large pours. Five boards, `route --fast`, one
+at a time on a free machine, the mean of two runs:
+
+| | before | now |
+|---|---|---|
+| `issue8909` | 2.2 s | 6.4 s |
+| `CM5_MINIMA_3` | 1.3 s | 2.5 s |
+| `One-Air-Max` | 1.1 s | 2.2 s |
+| `issue21746` | 2.2 s | 2.3 s |
+| `multichannel_mixer` | 14.0 s | 14.9 s |
+
+`pour-island` was the one finding that rose with this router, by 38 on 179
+boards, and `cypcb check` still reads a pour as its outline when it asks whether
+a net is whole.
 
 ### When the search stops
 
