@@ -34,6 +34,10 @@ struct MaskOpening {
     top_side: bool,
     /// The net the pad is on, if the design puts it on one.
     net: Option<NetId>,
+    /// The number the pad was drawn with, [`Footprint::drawn_number`].
+    ///
+    /// [`Footprint::drawn_number`]: cypcb_world::footprint::Footprint::drawn_number
+    number: String,
 }
 
 /// Rule for checking minimum solder mask bridge width.
@@ -101,6 +105,7 @@ impl DrcRule for SolderMaskBridgeRule {
                         half_height: h / 2 + expansion,
                         top_side,
                         net: nets.as_ref().and_then(|n| n.pin_net(&pad.number)),
+                        number: footprint.drawn_number(&pad.number).to_string(),
                     });
                 }
             }
@@ -129,6 +134,11 @@ impl DrcRule for SolderMaskBridgeRule {
                 // Until then a USB-C receptacle, whose A1 and B12 are one GND
                 // land drawn twice, reported a 0.00mm web it does not have.
                 if a.net.is_some() && a.net == b.net {
+                    continue;
+                }
+                // Pads of one part drawn with one number are one pad to it too,
+                // whatever their nets: a jack's land and the two vias in it.
+                if a.entity == b.entity && !a.number.is_empty() && a.number == b.number {
                     continue;
                 }
 

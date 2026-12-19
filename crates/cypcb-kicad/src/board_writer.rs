@@ -675,7 +675,7 @@ fn write_footprints(
             let _ = write!(
                 out,
                 "    (pad \"{}\" {kind} {shape} (at {} {}{angle}) (size {} {}) (layers {layers})",
-                escaped(&pad.number),
+                escaped(footprint.drawn_number(&pad.number)),
                 mm(anchor.x),
                 local_y(anchor.y),
                 mm(pad.size.0),

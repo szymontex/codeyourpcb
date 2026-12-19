@@ -728,6 +728,27 @@ impl Footprint {
             .collect()
     }
 
+    /// The number `number` was drawn with: `1` for the `_1_2` of a pad that
+    /// shares its number with others and not its net.
+    ///
+    /// A net is on a pin name here, and KiCad puts it on the pad. Pads drawn
+    /// with one number on several nets are told apart on the way in, the first
+    /// net's keeping the number and the others' named `_1_2`, `_1_3`. To KiCad
+    /// they are still one pad (`PAD::SameLogicalPadAs`, `pad.h`): drawn over each
+    /// other they are one land, and no web is missing between them. A name whose
+    /// number no pad of the footprint has is nobody's second.
+    pub fn drawn_number<'a>(&self, number: &'a str) -> &'a str {
+        let parts = number.strip_prefix('_').and_then(|n| n.rsplit_once('_'));
+        match parts {
+            Some((shared, nth))
+                if nth.parse::<usize>().is_ok() && self.get_pad(shared).is_some() =>
+            {
+                shared
+            }
+            _ => number,
+        }
+    }
+
     /// Get a pad by its number/name.
     pub fn get_pad(&self, number: &str) -> Option<&PadDef> {
         self.pads.iter().find(|p| p.number == number)
@@ -1087,6 +1108,18 @@ fn flip(layer: Layer) -> Layer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_pads_name_holds_the_number_of_the_first() {
+        let library = FootprintLibrary::new();
+        let mut footprint = library.get("0402").expect("a built-in").clone();
+        footprint.pads[1].number = "_1_2".into();
+        assert_eq!(footprint.drawn_number("_1_2"), "1");
+        assert_eq!(footprint.drawn_number("_1_12"), "1");
+        for own in ["1", "_7_2", "_1_x", "1_2", "_1"] {
+            assert_eq!(footprint.drawn_number(own), own);
+        }
+    }
 
     #[test]
     fn test_library_has_builtin_footprints() {

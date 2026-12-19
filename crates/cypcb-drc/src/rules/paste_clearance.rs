@@ -35,6 +35,10 @@ struct PasteOpening {
     top_side: bool,
     /// The net the pad is on, if the design puts it on one.
     net: Option<NetId>,
+    /// The number the pad was drawn with, [`Footprint::drawn_number`].
+    ///
+    /// [`Footprint::drawn_number`]: cypcb_world::footprint::Footprint::drawn_number
+    number: String,
 }
 
 /// Rule for checking the web between two paste stencil openings.
@@ -101,6 +105,7 @@ impl DrcRule for PasteClearanceRule {
                         half_height: h / 2,
                         top_side,
                         net: nets.as_ref().and_then(|n| n.pin_net(&pad.number)),
+                        number: footprint.drawn_number(&pad.number).to_string(),
                     });
                 }
             }
@@ -131,8 +136,10 @@ impl DrcRule for PasteClearanceRule {
                 // Two pads of one net that touch are one piece of copper, and
                 // their apertures are one hole: there is no web to tear. A
                 // web between them that does exist is still steel, whatever
-                // the nets, so only touching pads are let through.
-                if web <= 0 && a.net.is_some() && a.net == b.net {
+                // the nets, so only touching pads are let through. Pads of one
+                // part drawn with one number are one pad, whatever their nets.
+                let one_pad = a.entity == b.entity && !a.number.is_empty() && a.number == b.number;
+                if web <= 0 && (one_pad || a.net.is_some() && a.net == b.net) {
                     continue;
                 }
 
