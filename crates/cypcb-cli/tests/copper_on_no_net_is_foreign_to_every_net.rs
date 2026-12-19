@@ -163,17 +163,52 @@ fn copper_on_no_net_beside_the_first_net_is_a_short() {
     assert_eq!(clearance_rows(&mut world), 0);
 }
 
+/// A short is copper of two nets touching, and here there is none. Until
+/// 2026-12-19 this was reported: 5694 shorts on one board of KiCad's own tests,
+/// `issue21482`, which KiCad's checker passes over.
 #[test]
-fn two_pieces_of_copper_on_no_net_are_not_one_conductor() {
-    // Two tracks on no net, 0.05mm apart. They are not the same net as each
-    // other, so the gap is a place the rule reports.
-    let (mut world, _, _) = import(&board(
-        r#"
-  (segment (start 104.0 104.0) (end 120.0 104.0) (width 0.25) (layer "F.Cu") (net 0))
-  (segment (start 104.0 104.3) (end 120.0 104.3) (width 0.25) (layer "F.Cu") (net 0))
-"#,
-    ));
-    assert!(clearance_rows(&mut world) >= 1);
+fn drawn_copper_on_no_net_shorts_nothing_by_touching_more_of_it() {
+    let rows = |copper: &str| clearance_rows(&mut import(&board(copper)).0);
+    let track = |x: f64, y: f64, net: u8| {
+        format!(
+            r#"(segment (start {x} {y}) (end {} {y}) (width 0.25) (layer "F.Cu") (net {net}))"#,
+            x + 8.0
+        )
+    };
+    let via = |x: f64, y: f64, net: u8| {
+        format!(r#"(via (at {x} {y}) (size 0.6) (drill 0.3) (layers "F.Cu" "B.Cu") (net {net}))"#)
+    };
+    let both = |a: String, b: String| rows(&(a + &b));
+
+    assert_eq!(both(track(104.0, 104.0, 0), track(104.0, 104.3, 0)), 0);
+    assert_eq!(both(track(104.0, 104.0, 0), track(108.0, 104.0, 0)), 0);
+    assert_eq!(both(track(104.0, 104.0, 0), via(108.0, 104.0, 0)), 0);
+    assert_eq!(both(via(108.0, 104.0, 0), via(108.6, 104.0, 0)), 0);
+    // The same pairs with a net on one side.
+    assert_eq!(both(track(104.0, 104.0, 0), track(104.0, 104.3, 1)), 1);
+    assert_eq!(both(track(104.0, 104.0, 0), via(108.0, 104.0, 1)), 1);
+    assert_eq!(both(track(104.0, 104.0, 2), via(108.0, 104.0, 0)), 1);
+    assert_eq!(both(via(108.0, 104.0, 0), via(108.6, 104.0, 1)), 1);
+
+    // Two nets joined through copper on no net: each end says so.
+    let bridge = track(104.0, 104.0, 1) + &track(112.0, 104.0, 0) + &track(120.0, 104.0, 2);
+    assert_eq!(rows(&bridge), 2);
+}
+
+/// A pad on no net is a pin of a part, not a piece of drawn copper.
+#[test]
+fn a_track_on_no_net_still_keeps_off_a_pad_on_no_net() {
+    let pad = r#"(footprint "P" (layer "F.Cu") (at 108.0 104.0)
+    (property "Reference" "J1" (at 0 0) (layer "F.SilkS"))
+    (pad "1" smd rect (at 0 0) (size 1.0 1.0) (layers "F.Cu")))"#;
+    let track = |y: f64| {
+        format!(
+            r#"(segment (start 104.0 {y}) (end 112.0 {y}) (width 0.25) (layer "F.Cu") (net 0))"#
+        )
+    };
+    let rows = |y: f64| clearance_rows(&mut import(&board(&format!("{pad}{}", track(y)))).0);
+    assert_eq!(rows(104.0), 1);
+    assert_eq!(rows(106.0), 0, "the control: clear of it");
 }
 
 #[test]
