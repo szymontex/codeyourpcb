@@ -89,12 +89,8 @@ impl PathFinderStrategy {
         rules: &dyn RoutingRuleSet,
         config: &AutorouteConfig,
     ) -> i64 {
-        if let Some((board_size, _)) = world.board_info() {
-            config.resolve_adaptive_grid_resolution(
-                rules,
-                board_size.width.raw(),
-                board_size.height.raw(),
-            )
+        if let Some((size, layers)) = world.board_info() {
+            config.resolve_adaptive_grid_resolution(rules, &size, &layers)
         } else {
             config.resolve_grid_resolution(rules)
         }

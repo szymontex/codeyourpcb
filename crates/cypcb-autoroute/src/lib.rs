@@ -47,7 +47,7 @@ pub use noise_band::{noise_band, stacked_hole_band};
 use cypcb_router::types::{RoutingResult, RoutingStatus};
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::footprint::FootprintLibrary;
-use cypcb_world::BoardWorld;
+use cypcb_world::{BoardSize, BoardWorld, LayerStack};
 use serde::{Deserialize, Serialize};
 
 use strategy::StrategyKind;
@@ -410,6 +410,17 @@ impl Default for AutorouteConfig {
     }
 }
 
+/// How many cells a large board's routing grid may have, over all its layers,
+/// before its cell is made wider than the track pitch.
+///
+/// Until 2026-12-19 every board over 80mm got the wider cell, because "larger
+/// boards have proportionally wider trace spacing". The pins do not know how
+/// large the board is: at 0.508mm a 72 x 91mm board left pins unreachable that
+/// the pitch reaches. What a large board does cost is time, and that goes with
+/// the cells. `multi_ic`, at 800,000, traded 4 open pins for 2 shorts at the
+/// pitch and took twice as long, so the budget is below it.
+pub const GRID_CELL_BUDGET: i64 = 750_000;
+
 impl AutorouteConfig {
     /// Resolve the grid resolution: use explicit value or derive from rules.
     pub fn resolve_grid_resolution(&self, rules: &dyn RoutingRuleSet) -> i64 {
@@ -428,12 +439,12 @@ impl AutorouteConfig {
         })
     }
 
-    /// Resolve grid resolution with adaptive scaling for large boards.
+    /// Resolve the grid resolution, with a wider cell where the grid would be
+    /// too large to search.
     ///
-    /// For boards larger than 80mm in either dimension, the base resolution
-    /// is doubled (coarser grid), reducing cell count by 4x and cutting
-    /// A* search space proportionally. Quality remains acceptable because
-    /// larger boards have proportionally wider trace spacing.
+    /// The cell is the track pitch. A board over 80mm whose grid would have more
+    /// than [`GRID_CELL_BUDGET`] cells gets twice the pitch, and one over 200mm
+    /// three times.
     ///
     /// The `params.density` multiplier is applied as the final step:
     /// density > 1.0 → finer grid (smaller resolution), density < 1.0 → coarser.
@@ -441,8 +452,8 @@ impl AutorouteConfig {
     pub fn resolve_adaptive_grid_resolution(
         &self,
         rules: &dyn RoutingRuleSet,
-        board_width_nm: i64,
-        board_height_nm: i64,
+        board: &BoardSize,
+        layers: &LayerStack,
     ) -> i64 {
         // An explicit resolution is an instruction, not a hint. Scaling it
         // because the board is large meant a caller asking for 0.254mm on a
@@ -453,28 +464,26 @@ impl AutorouteConfig {
         }
 
         let base = self.resolve_grid_resolution(rules);
-        let threshold_nm: i64 = 80_000_000; // 80mm
-
-        let adapted = if board_width_nm > threshold_nm || board_height_nm > threshold_nm {
-            // Scale factor: 2x for boards up to 200mm, 3x for larger
-            let max_dim = board_width_nm.max(board_height_nm);
-            let scale = if max_dim > 200_000_000 { 3 } else { 2 };
-            let adapted = base * scale;
+        let cells =
+            (board.width.raw() / base) * (board.height.raw() / base) * i64::from(layers.count);
+        let side = board.width.raw().max(board.height.raw());
+        let scale = if side <= 80_000_000 || cells <= GRID_CELL_BUDGET {
+            1
+        } else if side <= 200_000_000 {
+            2
+        } else {
+            3
+        };
+        let adapted = base * scale;
+        if scale > 1 {
             tracing::info!(
                 base_resolution_um = base as f64 / 1_000.0,
                 adapted_resolution_um = adapted as f64 / 1_000.0,
                 scale,
-                board_mm = format!(
-                    "{:.0}x{:.0}",
-                    board_width_nm as f64 / 1_000_000.0,
-                    board_height_nm as f64 / 1_000_000.0
-                ),
-                "Adaptive grid: coarsening for large board"
+                cells,
+                "Adaptive grid: coarsening a grid too large to search"
             );
-            adapted
-        } else {
-            base
-        };
+        }
 
         // Apply density multiplier: higher density = finer grid = smaller resolution
         let density = self.params.density.clamp(0.5, 2.0);
@@ -687,17 +696,23 @@ mod tests {
         let rules = TestRules;
         let mut config = AutorouteConfig::default();
 
+        let board = BoardSize {
+            width: Nm(50_000_000),
+            height: Nm(30_000_000),
+        };
+        let layers = LayerStack::new(2);
+
         // Default density = 1.0
         config.params.density = 1.0;
-        let res_default = config.resolve_adaptive_grid_resolution(&rules, 50_000_000, 30_000_000);
+        let res_default = config.resolve_adaptive_grid_resolution(&rules, &board, &layers);
 
         // Higher density = finer grid = smaller resolution
         config.params.density = 2.0;
-        let res_dense = config.resolve_adaptive_grid_resolution(&rules, 50_000_000, 30_000_000);
+        let res_dense = config.resolve_adaptive_grid_resolution(&rules, &board, &layers);
 
         // Lower density = coarser grid = larger resolution
         config.params.density = 0.5;
-        let res_coarse = config.resolve_adaptive_grid_resolution(&rules, 50_000_000, 30_000_000);
+        let res_coarse = config.resolve_adaptive_grid_resolution(&rules, &board, &layers);
 
         assert!(
             res_dense < res_default,
@@ -708,5 +723,22 @@ mod tests {
             "density=0.5 should produce coarser grid (larger resolution) than default"
         );
         assert!(res_dense >= 10_000, "resolution should never go below 10µm");
+
+        // A long side alone does not widen the cell; too many cells do. The
+        // default rules give a pitch of 0.254mm.
+        config.params.density = 1.0;
+        let cell = |width: i64, height: i64, count: u8| {
+            let size = BoardSize {
+                width: Nm(width * 1_000_000),
+                height: Nm(height * 1_000_000),
+            };
+            config.resolve_adaptive_grid_resolution(&rules, &size, &LayerStack::new(count))
+        };
+        assert_eq!(cell(72, 91, 2), 254_000, "over 80mm, 202,000 cells");
+        assert_eq!(cell(150, 150, 2), 254_000, "696,000 cells");
+        assert_eq!(cell(300, 20, 4), 254_000, "long and narrow, 368,000");
+        assert_eq!(cell(150, 150, 4), 508_000, "1,392,000 cells");
+        assert_eq!(cell(20, 300, 12), 762_000, "over 200mm, 1,100,000 cells");
+        assert_eq!(cell(79, 79, 16), 254_000, "1,548,000 cells, under 80mm");
     }
 }

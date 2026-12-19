@@ -55,9 +55,9 @@ fn fingerprint(violation: &cypcb_drc::DrcViolation) -> String {
 #[ignore = "diagnostic: routes every fixture at several grid resolutions"]
 fn what_a_finer_grid_buys() {
     // The adaptive default, then the track pitch, then half of it. The
-    // adaptive rule doubles the pitch on boards over 80mm, so on a large board
-    // the middle entry answers whether that doubling costs quality; on a small
-    // one it repeats the first, which is a free consistency check.
+    // adaptive rule widens the pitch where the grid has too many cells, so on
+    // such a board the middle entry answers whether that costs quality; on the
+    // others it repeats the first, which is a free consistency check.
     let resolutions: [Option<i64>; 3] = [None, Some(254_000), Some(127_000)];
 
     // A quarter of the track pitch was tried and abandoned: stm32_breakout ran
@@ -100,12 +100,8 @@ fn what_a_finer_grid_buys() {
             // scaling explicit values, and a table cannot be read if its labels
             // are aspirational.
             let (label, cells) = match world.board_info() {
-                Some((size, _)) => {
-                    let effective = config.resolve_adaptive_grid_resolution(
-                        &rules,
-                        size.width.raw(),
-                        size.height.raw(),
-                    );
+                Some((size, layers)) => {
+                    let effective = config.resolve_adaptive_grid_resolution(&rules, &size, &layers);
                     (
                         format!("{:.3}mm", effective as f64 / 1_000_000.0),
                         (size.width.raw() / effective) * (size.height.raw() / effective),

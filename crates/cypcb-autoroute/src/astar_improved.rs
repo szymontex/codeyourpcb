@@ -50,12 +50,8 @@ impl RoutingStrategy for ImprovedAStarStrategy {
         );
 
         // Use adaptive resolution for large boards
-        let resolution = if let Some((board_size, _)) = world.board_info() {
-            config.resolve_adaptive_grid_resolution(
-                rules,
-                board_size.width.raw(),
-                board_size.height.raw(),
-            )
+        let resolution = if let Some((size, layers)) = world.board_info() {
+            config.resolve_adaptive_grid_resolution(rules, &size, &layers)
         } else {
             config.resolve_grid_resolution(rules)
         };
