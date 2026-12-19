@@ -29,6 +29,7 @@ pub mod frame;
 pub mod library;
 pub mod pcb_parser;
 pub mod project;
+mod sexpr;
 pub mod writer;
 
 pub use board_writer::{write_board, write_board_with_rules, KicadDesignRules};

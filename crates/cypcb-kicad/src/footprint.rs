@@ -98,8 +98,8 @@ pub fn import_footprint_from_str(content: &str) -> Result<Footprint, KicadImport
 pub fn import_footprint_noted_from_str(
     content: &str,
 ) -> Result<(Footprint, Vec<String>), KicadImportError> {
-    let sexp = symbolic_expressions::parser::parse_str(content)
-        .map_err(|e| KicadImportError::ParseError(format!("{e}")))?;
+    let (sexp, _) =
+        crate::sexpr::read(content).map_err(|e| KicadImportError::ParseError(e.to_string()))?;
     footprint_from_sexp(&sexp)
 }
 
