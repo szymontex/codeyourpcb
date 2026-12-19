@@ -153,6 +153,8 @@ pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> V
 
     // Build a map: net_id -> Vec<PadTarget>
     let mut net_pads: HashMap<NetId, Vec<PadTarget>> = HashMap::new();
+    // And the pads a pour of their net already connects.
+    let mut on_the_pour: HashMap<NetId, Vec<PadTarget>> = HashMap::new();
 
     for (comp_pos, rotation_deg, fp_name, net_conns) in &components {
         let footprint = match library.get(fp_name) {
@@ -201,21 +203,23 @@ pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> V
                 // The routing index of a layer is its bit in the copper mask.
                 let layer_mask = pad_def.copper_mask();
 
+                let target = PadTarget {
+                    position: abs_pos,
+                    layer_mask,
+                    pad_size: pad_def.size,
+                    pin: pin_conn.pin.clone(),
+                };
                 if covered_by_pour(&pours, pin_conn.net, abs_pos, layer_mask) {
                     tracing::debug!(
                         net = pin_conn.net.id(),
                         pin = %pin_conn.pin,
                         "Pad is inside a pour of its own net, nothing to route"
                     );
+                    on_the_pour.entry(pin_conn.net).or_default().push(target);
                     continue;
                 }
 
-                net_pads.entry(pin_conn.net).or_default().push(PadTarget {
-                    position: abs_pos,
-                    layer_mask,
-                    pad_size: pad_def.size,
-                    pin: pin_conn.pin.clone(),
-                });
+                net_pads.entry(pin_conn.net).or_default().push(target);
             }
         }
     }
@@ -227,7 +231,14 @@ pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> V
     net_ids.sort_by_key(|n| n.id());
 
     for net_id in net_ids {
-        let pads = net_pads.remove(&net_id).unwrap();
+        let mut pads = net_pads.remove(&net_id).unwrap();
+        // Pads the pour does not reach have to reach it, or the net is in two
+        // pieces: one pad left over got no track at all, and several were
+        // joined to each other and not to the plane. The pour's nearest pad is
+        // where they meet it.
+        if let Some(door) = nearest_to(on_the_pour.get(&net_id), &pads) {
+            pads.push(door);
+        }
         if pads.len() < 2 {
             // Single-pad nets don't need routing (e.g., SIGNAL with one pin)
             continue;
@@ -832,6 +843,22 @@ pub fn is_multi_layer(layer_mask: u32) -> bool {
     layer_mask.count_ones() > 1
 }
 
+/// The one of `covered` nearest to any of `pads`; the first of several as near.
+fn nearest_to(covered: Option<&Vec<PadTarget>>, pads: &[PadTarget]) -> Option<PadTarget> {
+    covered?
+        .iter()
+        .min_by_key(|target| {
+            pads.iter()
+                .map(|pad| {
+                    let dx = i128::from(pad.position.x.0 - target.position.x.0);
+                    let dy = i128::from(pad.position.y.0 - target.position.y.0);
+                    dx * dx + dy * dy
+                })
+                .min()
+        })
+        .cloned()
+}
+
 /// A copper pour as the question "is this pad already connected" sees it.
 struct CoveringPour {
     net: NetId,
@@ -922,6 +949,26 @@ mod tests {
             Point::from_mm(15.0, 15.0),
             0b01
         ));
+    }
+
+    #[test]
+    fn pads_off_the_plane_are_taken_to_its_nearest_pad() {
+        let at = |pin: &str, x: f64, y: f64| PadTarget {
+            position: Point::from_mm(x, y),
+            layer_mask: 0b01,
+            pad_size: (Nm::from_mm(1.0), Nm::from_mm(1.0)),
+            pin: pin.to_string(),
+        };
+        let on_the_plane = vec![
+            at("far", 30.0, 0.0),
+            at("near", 9.0, 4.0),
+            at("mid", 0.0, 9.0),
+        ];
+        // Nearest to the second of the two, not to the first.
+        let off = [at("a", 0.0, 0.0), at("b", 12.0, 8.0)];
+        let door = nearest_to(Some(&on_the_plane), &off).expect("a door");
+        assert_eq!(door.pin, "near");
+        assert!(nearest_to(None, &off).is_none());
     }
 
     #[test]
