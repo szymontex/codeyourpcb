@@ -9,6 +9,8 @@
  * Traces outside the marked section (hand-written) are preserved.
  */
 
+import type { PcbEngine } from './wasm';
+
 const SECTION_START = '// --- Routed traces (auto-generated) ---';
 const SECTION_END = '// --- End routed traces ---';
 
@@ -53,7 +55,9 @@ export function mergeTracesIntoDsl(
     // Replace existing section
     const before = originalSource.substring(0, startIdx);
     const after = originalSource.substring(endIdx + SECTION_END.length);
-    return before + newSection + after;
+    // The line after the section is already in `after`: adding the section's own
+    // put one more blank line into the file on every save.
+    return before + newSection.trimEnd() + (after || '\n');
   }
 
   // No existing section — append after the last content
@@ -69,102 +73,71 @@ export function hasRoutedTracesSection(source: string): boolean {
   return source.includes(SECTION_START) && source.includes(SECTION_END);
 }
 
+/** What the engine makes of a text: see `copper_to_save`. */
+interface CopperToSave {
+  source: string;
+  traces: string;
+}
+
 /**
- * Update the routed traces section in a Monaco editor instance without
- * resetting cursor position.
+ * The copper on the board that `source` does not state outside its section,
+ * and `source` without the hand-written blocks the board no longer agrees with.
  *
- * Uses `executeEdits` for a targeted replacement of just the section,
- * wrapped in `suppressSync` to prevent a parse→render loop.
- *
- * If the editor has no section yet and traces are non-empty, appends one.
- * If traces are empty and a section exists, removes it.
- *
- * @returns true if the editor was modified, false if no change needed
+ * The section's own blocks are taken out first, so that the engine reads only
+ * what a person wrote. Its markers stay: they are comments, and they hold the
+ * place the new section goes into.
  */
-export function syncTracesToEditor(
+export function copperToSave(engine: Pick<PcbEngine, 'copper_to_save'>, source: string): CopperToSave {
+  const startIdx = source.indexOf(SECTION_START);
+  const endIdx = source.indexOf(SECTION_END);
+  const byHand = startIdx !== -1 && endIdx > startIdx
+    ? `${source.substring(0, startIdx + SECTION_START.length)}\n${source.substring(endIdx)}`
+    : source;
+  return JSON.parse(engine.copper_to_save(byHand)) as CopperToSave;
+}
+
+/** `source` as it has to read to be the board on the screen. */
+export function withTracesOf(engine: Pick<PcbEngine, 'copper_to_save'>, source: string): string {
+  const copper = copperToSave(engine, source);
+  return mergeTracesIntoDsl(copper.source, copper.traces);
+}
+
+/**
+ * Make a Monaco editor read `text`, touching only the stretch that differs, so
+ * that the cursor and the undo history stay where they are.
+ *
+ * Wrapped in `suppressSync` to prevent a parse and render loop.
+ *
+ * @returns true if the editor was modified, false if it read that already
+ */
+export function replaceWhatDiffers(
   editor: any,           // Monaco IStandaloneCodeEditor
-  exportedTraces: string,
+  text: string,
   suppressSync: { value: boolean },
 ): boolean {
   const model = editor.getModel();
   if (!model) return false;
+  const now: string = model.getValue();
+  if (now === text) return false;
 
-  const fullText = model.getValue();
-  const tracesEmpty = !exportedTraces || exportedTraces.trim().length === 0;
+  const shorter = Math.min(now.length, text.length);
+  let start = 0;
+  while (start < shorter && now[start] === text[start]) start++;
+  let same = 0;
+  while (same < shorter - start && now[now.length - 1 - same] === text[text.length - 1 - same]) same++;
 
-  // Find the section markers in the editor text
-  const startIdx = fullText.indexOf(SECTION_START);
-  const endIdx = fullText.indexOf(SECTION_END);
-  const hasSection = startIdx !== -1 && endIdx !== -1 && endIdx > startIdx;
-
-  if (tracesEmpty && !hasSection) {
-    return false; // Nothing to do
-  }
-
-  // Build the new section text (or empty for removal)
-  let newSectionText: string;
-  if (tracesEmpty) {
-    newSectionText = '';
-  } else {
-    newSectionText = `${SECTION_START}\n${exportedTraces.trim()}\n${SECTION_END}\n`;
-  }
-
-  // Convert character offsets to Monaco line/column positions
-  let startLine: number;
-  let startCol: number;
-  let endLine: number;
-  let endCol: number;
-
-  if (hasSection) {
-    // Find leading blank line (if any) before section start
-    let sectionStart = startIdx;
-    // Include one preceding newline so we don't accumulate blank lines
-    if (sectionStart > 0 && fullText[sectionStart - 1] === '\n') {
-      sectionStart--;
-      if (sectionStart > 0 && fullText[sectionStart - 1] === '\n') {
-        sectionStart--; // eat double newline before section
-      }
-    }
-    const sectionEnd = endIdx + SECTION_END.length;
-    // Also eat trailing newline
-    const actualEnd = sectionEnd < fullText.length && fullText[sectionEnd] === '\n'
-      ? sectionEnd + 1
-      : sectionEnd;
-
-    const startPos = model.getPositionAt(sectionStart);
-    const endPos = model.getPositionAt(actualEnd);
-    startLine = startPos.lineNumber;
-    startCol = startPos.column;
-    endLine = endPos.lineNumber;
-    endCol = endPos.column;
-
-    // Prepend separator if replacing
-    if (!tracesEmpty) {
-      newSectionText = '\n\n' + newSectionText;
-    }
-  } else {
-    // No existing section — append at end of file
-    const lineCount = model.getLineCount();
-    const lastLineLen = model.getLineMaxColumn(lineCount);
-    startLine = lineCount;
-    startCol = lastLineLen;
-    endLine = lineCount;
-    endCol = lastLineLen;
-    newSectionText = '\n\n' + newSectionText;
-  }
-
-  // Execute the targeted edit
+  const from = model.getPositionAt(start);
+  const to = model.getPositionAt(now.length - same);
   suppressSync.value = true;
   editor.executeEdits('trace-persist', [{
     range: {
-      startLineNumber: startLine,
-      startColumn: startCol,
-      endLineNumber: endLine,
-      endColumn: endCol,
+      startLineNumber: from.lineNumber,
+      startColumn: from.column,
+      endLineNumber: to.lineNumber,
+      endColumn: to.column,
     },
-    text: newSectionText,
+    text: text.substring(start, text.length - same),
   }]);
   suppressSync.value = false;
-
   return true;
 }

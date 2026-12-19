@@ -177,6 +177,38 @@ export class PcbEngine {
         }
     }
     /**
+     * What to write so that `text` becomes the board on the screen.
+     *
+     * Answers `{"source": ..., "traces": ...}`: the text without the `trace`
+     * blocks whose copper has been moved or deleted here, and blocks for the
+     * copper the rest of it does not state. The host puts the second in its
+     * own section of the first.
+     *
+     * [`Self::export_traces_as_dsl`] is every trace there is, and a host that
+     * put those beside the text wrote each hand-written trace again on every
+     * save, and found a deleted one back on the next load.
+     * @param {string} text
+     * @returns {string}
+     */
+    copper_to_save(text) {
+        let deferred2_0;
+        let deferred2_1;
+        try {
+            const retptr = wasm.__wbindgen_add_to_stack_pointer(-16);
+            const ptr0 = passStringToWasm0(text, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+            const len0 = WASM_VECTOR_LEN;
+            wasm.pcbengine_copper_to_save(retptr, this.__wbg_ptr, ptr0, len0);
+            var r0 = getDataViewMemory0().getInt32(retptr + 4 * 0, true);
+            var r1 = getDataViewMemory0().getInt32(retptr + 4 * 1, true);
+            deferred2_0 = r0;
+            deferred2_1 = r1;
+            return getStringFromWasm0(r0, r1);
+        } finally {
+            wasm.__wbindgen_add_to_stack_pointer(16);
+            wasm.__wbindgen_export4(deferred2_0, deferred2_1, 1);
+        }
+    }
+    /**
      * The whole board as a `.cypcb` design - the text `from-kicad` writes.
      *
      * A KiCad board is saved as a design of this language, beside the file it

@@ -268,6 +268,7 @@ export interface PcbEngine {
    * Returns empty string if no traces exist.
    */
   export_traces_as_dsl(): string;
+  copper_to_save(text: string): string;
 
   /**
    * The whole board as a `.cypcb` design, copper included - what `from-kicad`
@@ -380,6 +381,7 @@ export interface WasmPcbEngine {
   run_drc_incremental(): number;
   trace_count(): number;
   export_traces_as_dsl(): string;
+  copper_to_save(text: string): string;
   design_as_dsl(): string;
   design_not_written(): string;
   get_min_clearance_nm(): bigint;
@@ -673,6 +675,10 @@ export class WasmPcbEngineAdapter implements PcbEngine {
       return this.wasmEngine.trace_count();
     }
     return this.cachedSnapshot?.traces?.length ?? 0;
+  }
+
+  copper_to_save(text: string): string {
+    return this.wasmEngine.copper_to_save(text);
   }
 
   export_traces_as_dsl(): string {
@@ -986,6 +992,11 @@ export class MockPcbEngine implements PcbEngine {
 
   trace_count(): number {
     return this.snapshot.traces.length;
+  }
+
+  copper_to_save(text: string): string {
+    // The mock cannot write copper as text, so it has nothing to add.
+    return JSON.stringify({ source: text, traces: '' });
   }
 
   export_traces_as_dsl(): string {

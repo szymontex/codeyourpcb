@@ -6,7 +6,7 @@
  * established, and what makes it hard is that nothing counts.
  *
  * Every interactive trace makes the same journey. `engine.add_trace` puts it in
- * the world, `syncTracesToEditor` replaces the whole managed section of the
+ * the world, `replaceWhatDiffers` replaces the whole managed section of the
  * editor with `engine.export_traces_as_dsl()`, and the editor's own debounce
  * then fires `loadDesign(content)` - which clears the world and parses the text
  * again. So a trace exists in copper only for as long as the DSL writer can

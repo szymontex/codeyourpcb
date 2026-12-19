@@ -605,13 +605,12 @@ citing IPC-2221B and IPC-7093; not the text of either standard.
 In this repo: partly enforced. On the export path the geometry takes its
 relief numbers from the house preset - `pour_thermal_gap` and `pour_spoke_width`
 on `ExportPreset`, handed to the filler by `pour_options`
-(`crates/cypcb-export/src/job.rs:120-125`). Two things are still outside that
+(`crates/cypcb-export/src/job.rs:120-125`). One thing is still outside that
 wiring. The spoke count is not a parameter at all: `thermal_spokes()`
 (`crates/cypcb-core/src/pour.rs:281`) cuts a fixed cross of four whatever a house
-preset asks for, and `thermal_relief_spokes` has no reader. And the pour the
-viewer draws still fills from `PourOptions::default()`
-(`crates/cypcb-render/src/lib.rs:1999`), so what a designer sees on screen is
-not what the preset orders.
+preset asks for, and `thermal_relief_spokes` has no reader. The pour the viewer
+draws fills from the design rules of the fab the board names
+(`crates/cypcb-render/src/lib.rs:2173`, `PourOptions`).
 
 What the export preset orders is held to the house's own design rules by
 `crates/cypcb-cli/tests/the_kicad_board_carries_the_rules_it_was_checked_with.rs`,
@@ -1164,7 +1163,7 @@ the pour is present on both sides and nothing foreign is in the way on either
 outer layer. The via itself is fixed at a 0.3 mm hole in a 0.6 mm pad with
 0.3 mm clearance (`StitchSpec::at`, `crates/cypcb-world/src/stitch.rs:32-42`).
 Generated vias are marked `Stitched` so the writer does not emit them back as
-hand-placed copper (`crates/cypcb-world/src/dsl.rs:353`).
+hand-placed copper (`crates/cypcb-world/src/dsl.rs:492`).
 
 *The finding.* Because the generator drops every grid point that is blocked,
 **the declared pitch is not the spacing the board gets.** Where routing is
