@@ -1564,8 +1564,13 @@ fn parse_footprint(
         if let Some(stated) = &pad.approximated_from {
             approximations.push(format!(
                 "`{fp_name}` pad {} states shape `{stated}`, which this importer has no word \
-                 for; it is read as the rectangle its `(size ...)` gives",
-                pad.number
+                 for; it is read as the {} its `(size ...)` gives",
+                pad.number,
+                if pad.shape == PadShape::Circle {
+                    "circle"
+                } else {
+                    "rectangle"
+                }
             ));
         }
     }
@@ -1755,6 +1760,45 @@ fn corner_ratio(elements: &[Sexp]) -> u8 {
     25
 }
 
+/// The anchor of a `custom` pad, and `custom` when the pad has copper drawn on
+/// top of it, which is left out.
+///
+/// `(options (anchor circle))` states a round one; KiCad takes a pad that
+/// states none for a rectangle (`padstack.cpp`). `gr_bbox` and `gr_vector`
+/// among the `(primitives ...)` are a box and a line for the editor, not copper.
+fn custom_pad(elements: &[Sexp]) -> (PadShape, Option<String>) {
+    let inside = |name: &str| {
+        elements
+            .iter()
+            .filter(|elem| list_name(elem).as_deref() == Some(name))
+            .filter_map(|elem| elem.list().ok())
+            .flat_map(|list| list.iter().skip(1))
+            .collect::<Vec<_>>()
+    };
+    let options = inside("options");
+    let round = options.iter().any(|option| {
+        list_name(option).as_deref() == Some("anchor")
+            && option
+                .list()
+                .ok()
+                .and_then(|list| list.get(1).and_then(get_string))
+                .as_deref()
+                == Some("circle")
+    });
+    let drawn = inside("primitives").into_iter().any(|primitive| {
+        list_name(primitive).is_some_and(|name| name != "gr_bbox" && name != "gr_vector")
+    });
+    (
+        if round {
+            PadShape::Circle
+        } else {
+            PadShape::Rect
+        },
+        // A pad that states no options says nothing of what it is.
+        (drawn || options.is_empty()).then(|| "custom".to_string()),
+    )
+}
+
 pub(crate) fn parse_pad(
     elements: &[Sexp],
     kicad_net_map: &NetIndex,
@@ -1774,14 +1818,18 @@ pub(crate) fn parse_pad(
     let shape_str = get_string(&elements[2]).unwrap_or_default();
 
     // A shape this importer has no word for becomes a rectangle, and says so.
-    // `trapezoid` and `custom` are the two KiCad writes that land here, and a
-    // custom pad is a polygon somebody drew - reading it as its bounding size
-    // is a guess about copper, not a smaller description of the same pad.
+    // `trapezoid` is one KiCad writes; a `custom` pad is an anchor, a circle or
+    // a rectangle of the pad's `(size ...)`, with copper somebody drew added to
+    // it. The anchor is carried, the drawn copper is not, and only a pad with
+    // some is named. A round anchor read as the square around it had four
+    // corners of copper the board has not: six shorts on `issue14559`, and a
+    // board that could not be exported.
     let (shape, approximated_from) = match shape_str.as_str() {
         "rect" => (PadShape::Rect, None),
         "circle" => (PadShape::Circle, None),
         "oval" => (PadShape::Oblong, None),
         "roundrect" => (PadShape::round_rect(corner_ratio(elements)), None),
+        "custom" => custom_pad(elements),
         other => (PadShape::Rect, Some(other.to_string())),
     };
 
