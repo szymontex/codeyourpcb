@@ -14,14 +14,14 @@ use serde::Serialize;
 
 use cypcb_drc::DesignRules;
 use cypcb_router::apply_routes;
-use cypcb_router::types::{RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
+use cypcb_router::types::{Finishing, RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
 
 use crate::scoring::{score_board, RoutingScore, ScoreWeights};
 use crate::strategy::StrategyKind;
-use crate::{route_board, AutorouteConfig, AutorouteParams};
+use crate::{route_board_unfinished, AutorouteConfig, AutorouteParams};
 
 /// Configuration for a single routing variant.
 #[derive(Debug, Clone)]
@@ -118,6 +118,9 @@ pub struct VariantResult {
     /// The name stays the config's own, so everything that asks which
     /// settings won still gets an answer it can look up.
     pub repaired: bool,
+    /// Open connections that can still be laid, for the winner alone.
+    #[serde(skip)]
+    pub(crate) finishing: Option<Box<Finishing>>,
 }
 
 /// Return the default set of variant configurations.
@@ -632,6 +635,7 @@ fn repair_winner(
         #[cfg(target_arch = "wasm32")]
         elapsed_ms: 0,
         repaired: true,
+        finishing: repaired.finishing,
     };
     tracing::info!(
         name = %winner.name,
@@ -690,7 +694,7 @@ pub fn generate_variants(
         // is repaired, after the ranking - see `repair_winner`.
         let autoroute_config = config.autoroute_config(0);
 
-        let routing_result = route_board(world, library, rules, &autoroute_config);
+        let mut routing_result = route_board_unfinished(world, library, rules, &autoroute_config);
 
         // Check if routing failed entirely
         if routing_result.status.is_failed() {
@@ -738,6 +742,7 @@ pub fn generate_variants(
             #[cfg(target_arch = "wasm32")]
             elapsed_ms: 0,
             repaired: false,
+            finishing: routing_result.finishing.take(),
         });
 
         drop(variant_span);
@@ -757,12 +762,25 @@ pub fn generate_variants(
     }
 
     // Apply the best variant to the world
-    if let Some(best) = results.first() {
+    let ranked = results.len();
+    if let Some(best) = results.first_mut() {
+        // The choice is made, so what the winner left open and can still lay
+        // goes on now. Laid before the ranking it changed who won: on
+        // 2026-12-19 `esp32_starter` got a board with one pin fewer open and
+        // two shorts more.
+        let finishing = best.finishing.take();
+        let finished = finishing.is_some();
+        if let Some(finishing) = finishing {
+            best.routes.extend(finishing.routes);
+            best.vias.extend(finishing.vias);
+            best.unrouted = best.unrouted.saturating_sub(finishing.connections);
+        }
+
         #[cfg(not(target_arch = "wasm32"))]
         tracing::info!(
             best_name = %best.name,
             best_composite = best.score.composite,
-            variant_count = results.len(),
+            variant_count = ranked,
             elapsed_ms = start.elapsed().as_millis() as u64,
             "Variant generation complete, applying best"
         );
@@ -770,7 +788,7 @@ pub fn generate_variants(
         tracing::info!(
             best_name = %best.name,
             best_composite = best.score.composite,
-            variant_count = results.len(),
+            variant_count = ranked,
             "Variant generation complete, applying best"
         );
 
@@ -779,6 +797,9 @@ pub fn generate_variants(
         let best_result = RoutingResult::complete(best.routes.clone(), best.vias.clone());
         apply_routes(world, &best_result);
         rebuild_spatial_index(world, library);
+        if finished {
+            best.score = score_board(world, design_rules, &weights);
+        }
     } else {
         tracing::warn!("No variants succeeded, world left with no routes");
     }
@@ -944,6 +965,7 @@ mod tests {
             unrouted: 0,
             elapsed_ms: 0,
             repaired: false,
+            finishing: None,
         };
 
         let json = serde_json::to_string(&result).expect("VariantResult should serialize");
@@ -976,6 +998,7 @@ mod tests {
                 unrouted: 0,
                 elapsed_ms: 0,
                 repaired: false,
+                finishing: None,
             },
             VariantResult {
                 name: "B".to_string(),
@@ -997,6 +1020,7 @@ mod tests {
                 unrouted: 0,
                 elapsed_ms: 0,
                 repaired: false,
+                finishing: None,
             },
         ];
 
@@ -1029,6 +1053,7 @@ mod tests {
             unrouted,
             elapsed_ms: 0,
             repaired: false,
+            finishing: None,
         }
     }
 

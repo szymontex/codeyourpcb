@@ -510,6 +510,17 @@ pub fn route_board(
     rules: &dyn RoutingRuleSet,
     config: &AutorouteConfig,
 ) -> RoutingResult {
+    route_board_unfinished(world, library, rules, config).finished()
+}
+
+/// [`route_board`], with the connections it could still close left in
+/// [`RoutingResult::finishing`]: what a comparison of routings is made on.
+pub(crate) fn route_board_unfinished(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    rules: &dyn RoutingRuleSet,
+    config: &AutorouteConfig,
+) -> RoutingResult {
     let _span = tracing::info_span!("route_board").entered();
 
     // Apply params.via_cost to via_cost_multiplier if params differ from default

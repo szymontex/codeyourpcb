@@ -19,7 +19,7 @@ use crate::grid::{index_to_layer, layer_to_index};
 /// The owner of a drawn trace that is on no net. Interned nets count up from
 /// zero, so no routed net is `NO_NET`: every net sees such a trace as another
 /// net's copper and keeps its clearance from it.
-const NO_NET: NetId = NetId(u32::MAX);
+pub(crate) const NO_NET: NetId = NetId(u32::MAX);
 
 /// Copper and keepouts the board had before routing, which a replacement
 /// segment has to clear as much as the routed copper.

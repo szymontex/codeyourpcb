@@ -19,7 +19,9 @@
 
 use std::collections::HashMap;
 
-use cypcb_router::types::{RoutingResult, SmoothingSnapshot};
+use cypcb_router::types::{
+    Finishing, RouteSegment, RoutingResult, SmoothingSnapshot, ViaPlacement,
+};
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
@@ -38,7 +40,7 @@ use crate::postprocess;
 use crate::repair::Blocker;
 use crate::smoother::smooth_routes_within_edge;
 use crate::strategy::RoutingStrategy;
-use crate::via_optimizer::{optimize_vias, BoardObstacles};
+use crate::via_optimizer::{optimize_vias, BoardObstacles, NO_NET};
 use crate::AutorouteConfig;
 
 /// What a layer change on a pad's copper costs the search by default.
@@ -271,16 +273,18 @@ impl PathFinderStrategy {
         });
         all_segments = smoothed_segments;
 
+        let hole_to_hole = rules.constraints_for_net(0).min_hole_to_hole;
+        let obstacles = BoardObstacles::from_board_with_edge(
+            world,
+            library,
+            rules.constraints_for_net(0).min_edge_clearance,
+        );
         let (optimized_segments, optimized_vias) = optimize_vias(
             all_segments,
             all_vias,
-            &BoardObstacles::from_board_with_edge(
-                world,
-                library,
-                rules.constraints_for_net(0).min_edge_clearance,
-            ),
+            &obstacles,
             min_clearance,
-            rules.constraints_for_net(0).min_hole_to_hole,
+            hole_to_hole,
         );
         all_segments = optimized_segments;
         all_vias = optimized_vias;
@@ -296,6 +300,65 @@ impl PathFinderStrategy {
             edge_guard.as_ref(),
         );
         tracing::info!(joined, "pins joined to the copper that ended beside them");
+
+        // The connections found after the negotiation, each only if it keeps
+        // the clearance from everything above and from the ones before it. They
+        // go out beside the routing and not in it, so it is judged as it was.
+        let mut every_pad = pads.clone();
+        every_pad.extend(cypcb_drc::rules::pads_on_no_net(world, library));
+        let (drawn, placed) = copper_of_the_board(world);
+        let holes: Vec<_> = obstacles.holes().collect();
+        let mut with_added = all_segments.clone();
+        let mut vias_with_added = all_vias.clone();
+        let mut connections = 0;
+        for (net_id, path) in &loop_result.finished {
+            let net = cypcb_world::NetId::new(*net_id);
+            let (segments, vias) = postprocess::paths_to_output(
+                &grid,
+                net,
+                &postprocess::not_yet_laid(
+                    &grid,
+                    net,
+                    path,
+                    &[with_added.as_slice(), &drawn].concat(),
+                    &[vias_with_added.as_slice(), &placed].concat(),
+                ),
+                rules,
+                net_widths.get(net_id).copied(),
+            );
+            let clear_of = |laid: &[RouteSegment], drilled: &[ViaPlacement]| {
+                let board = postprocess::Surroundings {
+                    segments: laid,
+                    vias: drilled,
+                    pads: &every_pad,
+                    edge: edge_guard.as_ref(),
+                    holes: &holes,
+                    hole_to_hole,
+                };
+                postprocess::keeps_clear(&segments, &vias, &board, min_clearance)
+            };
+            if clear_of(&with_added, &vias_with_added) && clear_of(&drawn, &placed) {
+                with_added.extend(segments);
+                vias_with_added.extend(vias);
+                connections += 1;
+            }
+        }
+        let finishing = (connections > 0).then(|| {
+            postprocess::join_pins(
+                &mut with_added,
+                &vias_with_added,
+                &pads,
+                cypcb_core::Nm(grid.resolution()),
+                min_clearance,
+                edge_guard.as_ref(),
+            );
+            tracing::info!(connections, "open connections that can still be laid");
+            Box::new(loop_result.finishing(
+                with_added.split_off(all_segments.len()),
+                vias_with_added.split_off(all_vias.len()),
+                connections,
+            ))
+        });
 
         tracing::info!(
             pre_smooth_segments,
@@ -319,6 +382,7 @@ impl PathFinderStrategy {
             );
             RoutingResult {
                 smoothing,
+                finishing,
                 ..RoutingResult::complete(all_segments, all_vias)
             }
         } else {
@@ -332,16 +396,53 @@ impl PathFinderStrategy {
             );
             RoutingResult {
                 smoothing,
+                finishing,
                 ..RoutingResult::partial(all_segments, all_vias, loop_result.unrouted_connections)
             }
         }
     }
 }
 
+/// The traces and vias the board carried before it was routed, as the router
+/// writes its own. Copper on no net gets a number no net has.
+fn copper_of_the_board(world: &mut BoardWorld) -> (Vec<RouteSegment>, Vec<ViaPlacement>) {
+    use cypcb_world::components::trace::{Trace, Via};
+    let ecs = world.ecs_mut();
+    let segments = ecs
+        .query::<&Trace>()
+        .iter(ecs)
+        .flat_map(|trace| {
+            let net = trace.net_id.unwrap_or(NO_NET);
+            trace
+                .strokes()
+                .map(move |(s, width)| RouteSegment::new(net, trace.layer, width, s.start, s.end))
+                .collect::<Vec<_>>()
+        })
+        .collect();
+    let vias = ecs
+        .query::<&Via>()
+        .iter(ecs)
+        .map(|via| ViaPlacement {
+            net_id: via.net_id.unwrap_or(NO_NET),
+            position: via.position,
+            drill: via.drill,
+            outer_diameter: via.outer_diameter,
+            start_layer: via.start_layer,
+            end_layer: via.end_layer,
+        })
+        .collect();
+    (segments, vias)
+}
+
 /// Result of the PathFinder iteration loop.
 pub struct PathFinderLoopResult {
     /// Per-net routed grid paths.
     pub routed_paths: HashMap<u32, Vec<Vec<GridNode>>>,
+    /// Paths for connections the negotiation left open, found after it, each
+    /// with its net. They are not among `routed_paths` and their connections
+    /// count as unrouted: the grid let them through, and whether they keep
+    /// their distance is measured on the copper.
+    pub finished: Vec<(u32, Vec<GridNode>)>,
     /// Net IDs that could not be routed after all iterations.
     pub unrouted: Vec<u32>,
     /// How many two-pin connections those nets are still short of.
@@ -587,6 +688,8 @@ pub fn pathfinder_loop(
 
     // Per-net routed paths: net_id -> list of GridNode paths
     let mut routed_paths: HashMap<u32, Vec<Vec<GridNode>>> = HashMap::new();
+    // Which connection of the net's spanning tree each of those paths is.
+    let mut routed_connections: HashMap<u32, Vec<usize>> = HashMap::new();
 
     // Precompute pad zones per net
     let pad_zones_per_net: Vec<Vec<PadZone>> = ratsnest
@@ -743,6 +846,7 @@ pub fn pathfinder_loop(
                 let mut net_ring_cells: Vec<(u32, u32, u8)> = Vec::new();
                 let mut net_hole_cells: Vec<(u32, u32, u8)> = Vec::new();
                 let mut net_paths: Vec<Vec<GridNode>> = Vec::new();
+                let mut net_connections: Vec<usize> = Vec::new();
                 let mut net_ok = true;
                 let mut net_tier_two: Vec<usize> = Vec::new();
 
@@ -941,6 +1045,7 @@ pub fn pathfinder_loop(
                                 }
                             }
                             net_paths.push(p);
+                            net_connections.push(conn_index);
                         }
                         None => {
                             // A router that gives up has to say on what. Without
@@ -1001,6 +1106,7 @@ pub fn pathfinder_loop(
                     trace_cells.insert(net_id, net_trace_cells);
                     net_cells.insert(net_id, net_path_cells);
                     routed_paths.insert(net_id, net_paths);
+                    routed_connections.insert(net_id, net_connections);
                 } else if !connections.is_empty() {
                     // Partially routed or failed — still track what we got
                     // Mark cells we did place
@@ -1009,6 +1115,7 @@ pub fn pathfinder_loop(
                         net_cells.insert(net_id, net_path_cells);
                     }
                     routed_paths.insert(net_id, net_paths);
+                    routed_connections.insert(net_id, net_connections);
                 }
             }
 
@@ -1082,6 +1189,21 @@ pub fn pathfinder_loop(
         victims = found.iter().map(|v| v.net_idx).collect();
         pass = 1;
     }
+
+    let finished = finish_open_nets(
+        &mut RoutedBoard {
+            grid: &mut *grid,
+            scratch: &mut scratch,
+            connections: &routed_connections,
+        },
+        ratsnest,
+        order,
+        &pad_zones_per_net,
+        rules,
+        config,
+        field,
+        &congestion_map,
+    );
 
     for &net_idx in &victims {
         let net = &ratsnest[net_idx];
@@ -1210,6 +1332,7 @@ pub fn pathfinder_loop(
 
     PathFinderLoopResult {
         routed_paths,
+        finished,
         unrouted,
         unrouted_connections,
         iterations: final_iteration,
@@ -1226,6 +1349,22 @@ impl PathFinderLoopResult {
     /// another. A connection that touches another net is not a connection.
     pub fn is_clean(&self) -> bool {
         self.unrouted.is_empty() && self.shorted_nets == 0
+    }
+
+    /// Copper that closes `connections` of the open ones. Closing the last
+    /// does not complete a routing whose nets share copper elsewhere.
+    fn finishing(
+        &self,
+        routes: Vec<RouteSegment>,
+        vias: Vec<ViaPlacement>,
+        connections: usize,
+    ) -> Finishing {
+        Finishing {
+            routes,
+            vias,
+            connections,
+            clean: self.shorted_nets == 0,
+        }
     }
 }
 
@@ -1340,6 +1479,104 @@ fn nets_sharing_copper(
         .collect();
     victims.sort_by_key(|v| rank.get(&ratsnest[v.net_idx].net_id.id()).copied());
     victims
+}
+
+/// What the negotiation leaves behind, for [`finish_open_nets`] to go round.
+struct RoutedBoard<'a> {
+    grid: &'a mut RoutingGrid,
+    scratch: &'a mut GridSearchScratch,
+    /// Which connection of the net's spanning tree each path is.
+    connections: &'a HashMap<u32, Vec<usize>>,
+}
+
+/// Route what the negotiation left open, round everything it laid.
+///
+/// A net ends at its first connection without a path, so one pin walled in by
+/// its neighbours leaves every pin after it open: nine on the one net of
+/// `issue22010`. Letting the net go on inside the negotiation was measured on
+/// 2026-12-19 and costs other nets their room - `stm32_breakout` with every
+/// variant went from 11 shorts and no open pin to 22 and 6. Here nothing laid
+/// moves. The paths come back apart from the rest, each with its net, because
+/// a cell is not a distance: whether one goes on the board is decided on the
+/// finished copper, in its real width.
+#[allow(clippy::too_many_arguments)]
+fn finish_open_nets(
+    board: &mut RoutedBoard,
+    ratsnest: &[NetRoute],
+    order: &[usize],
+    pad_zones_per_net: &[Vec<PadZone>],
+    rules: &dyn RoutingRuleSet,
+    config: &AutorouteConfig,
+    field: Option<&ClearanceField>,
+    congestion_map: &CongestionMap,
+) -> Vec<(u32, Vec<GridNode>)> {
+    let mut finished = Vec::new();
+    for &net_idx in order {
+        let net = &ratsnest[net_idx];
+        let net_id = net.net_id.id();
+        let tree = build_spanning_tree(&net.pads);
+        let joined = board.connections.get(&net_id);
+        let open: Vec<usize> = (0..tree.len())
+            .filter(|index| !joined.is_some_and(|joined| joined.contains(index)))
+            .collect();
+        if open.is_empty() {
+            continue;
+        }
+        for &index in &open {
+            let grid = &mut *board.grid;
+            let to_pad = &net.pads[tree[index].to_idx];
+            let end = pad_to_grid_node(grid, to_pad);
+            // The tree grows one pad at a time, so a path from any pad before
+            // this one joins it to the rest, whichever pad it was to come from.
+            let before: Vec<GridNode> = std::iter::once(tree[0].from_idx)
+                .chain(tree[..index].iter().map(|conn| conn.to_idx))
+                .map(|pad| pad_to_grid_node(grid, &net.pads[pad]))
+                .collect();
+            let mut seeds: Vec<GridNode> = before
+                .iter()
+                .flat_map(|&pad| grid.hand_copper(net_id, pad).iter().copied())
+                .chain(before.iter().copied())
+                .collect();
+            seeds.sort_unstable();
+            seeds.dedup();
+            let goals = grid.hand_copper(net_id, end).to_vec();
+            let found = find_path_congestion_augmented(
+                grid,
+                board.scratch,
+                pad_to_grid_node(grid, &net.pads[tree[index].from_idx]),
+                end,
+                is_multi_layer(to_pad.layer_mask),
+                None,
+                &seeds,
+                &goals,
+                congestion_map,
+                &Search {
+                    rules,
+                    net_id,
+                    pad_zones: &pad_zones_per_net[net_idx],
+                    via_cost_multiplier: config.via_cost_multiplier,
+                    layer_preference: config.params.layer_preference,
+                    block_foreign_copper: true,
+                    strict_zone: true,
+                    via_foreign_copper_penalty: config.via_foreign_copper_penalty,
+                    via_touching_trace_penalty: config.via_touching_trace_penalty,
+                    via_foreign_pad_penalty: config.via_foreign_pad_penalty,
+                    foreign_pad_penalty: config.foreign_pad_penalty,
+                    pad_layer_change_penalty: config.pad_layer_change_penalty,
+                    yield_halo: false,
+                    heuristic_weight: config.heuristic_weight,
+                    field,
+                    clearance_barrier: config.clearance_barrier,
+                },
+            );
+            let Some(path) = found else {
+                continue;
+            };
+            grid.mark_route_footprint(&path, net_id, 1);
+            finished.push((net_id, path));
+        }
+    }
+    finished
 }
 
 /// Find a path using A* with congestion-augmented neighbor cost.
@@ -2736,6 +2973,7 @@ mod tests {
     fn a_loop_result(unrouted: Vec<u32>, shorted_nets: usize) -> PathFinderLoopResult {
         PathFinderLoopResult {
             routed_paths: HashMap::new(),
+            finished: Vec::new(),
             unrouted,
             unrouted_connections: 0,
             iterations: 1,
@@ -2752,6 +2990,9 @@ mod tests {
         assert!(a_loop_result(Vec::new(), 0).is_clean());
         assert!(!a_loop_result(Vec::new(), 1).is_clean());
         assert!(!a_loop_result(vec![7], 0).is_clean());
+        let closed = |shorted| a_loop_result(vec![1], shorted).finishing(Vec::new(), Vec::new(), 1);
+        assert!(closed(0).clean);
+        assert!(!closed(1).clean, "nor once its last connection is closed");
     }
 
     #[test]
@@ -2835,5 +3076,87 @@ mod tests {
         let found = nets_sharing_copper(&grid, &ratsnest, &[1, 0], &cells, &routed, 63_500);
         assert_eq!(found.len(), 1);
         assert_eq!(found[0].net_idx, 0, "routed first now, so net 3 stays");
+    }
+
+    #[test]
+    fn a_walled_pin_costs_the_net_one_connection() {
+        // The pin nearest to the first one sits behind a wall wider than any
+        // pad zone, so it is tried first and not reached. The negotiation ends
+        // the net there; until 2026-12-19 so did the routing, and the pin in
+        // the open was never tried.
+        let mut grid = make_test_grid(40, 10, 100_000, 1);
+        for x in 6..=10u32 {
+            for y in 0..10u32 {
+                grid.mark_obstacle(x, y, 0, 0, crate::grid::CELL_OBSTACLE);
+            }
+        }
+        let pads = vec![a_pad(1.55, 0.55), a_pad(0.15, 0.55), a_pad(3.45, 0.55)];
+        let order: Vec<usize> = build_spanning_tree(&pads)
+            .iter()
+            .map(|conn| conn.to_idx)
+            .collect();
+        assert_eq!(
+            order,
+            [1, 2],
+            "the walled pin has to be the first one tried"
+        );
+
+        let result = pathfinder_loop(
+            &mut grid,
+            &[a_net(1, "A", pads)],
+            &[0],
+            &TestRules::new(),
+            &AutorouteConfig::default(),
+            None,
+        );
+
+        assert_eq!(result.unrouted, [1], "the net is still not whole");
+        assert_eq!(result.finished.len(), 1, "one of its two connections");
+        let (net, path) = &result.finished[0];
+        assert_eq!(*net, 1);
+        let ends = [path[0].0, path[path.len() - 1].0];
+        assert!(
+            ends.iter().any(|x| (13..=17).contains(x)) && ends.iter().any(|x| *x >= 32),
+            "the two pins in the open are joined, not {ends:?}"
+        );
+    }
+
+    #[test]
+    fn a_pin_past_the_walled_one_is_reached_from_another() {
+        // The walled pin stands between the other two, so the tree reaches the
+        // far one from it. Nothing gets out of the box, and the first pin is
+        // the only one a path can come from.
+        let mut grid = make_test_grid(60, 60, 100_000, 1);
+        for x in 9..=29u32 {
+            for y in 20..=40u32 {
+                if x.abs_diff(19) > 4 || y.abs_diff(30) > 4 {
+                    grid.mark_obstacle(x, y, 0, 0, crate::grid::CELL_OBSTACLE);
+                }
+            }
+        }
+        let pads = vec![a_pad(0.55, 3.05), a_pad(1.95, 3.05), a_pad(3.35, 3.05)];
+        let tree: Vec<(usize, usize)> = build_spanning_tree(&pads)
+            .iter()
+            .map(|conn| (conn.from_idx, conn.to_idx))
+            .collect();
+        assert_eq!(
+            tree,
+            [(0, 1), (1, 2)],
+            "the far pin hangs on the walled one"
+        );
+
+        let result = pathfinder_loop(
+            &mut grid,
+            &[a_net(1, "A", pads)],
+            &[0],
+            &TestRules::new(),
+            &AutorouteConfig::default(),
+            None,
+        );
+
+        assert_eq!(result.finished.len(), 1);
+        let path = &result.finished[0].1;
+        assert_eq!(path[0].0, 5, "it sets out from the first pin");
+        assert!(path[path.len() - 1].0 >= 31, "and ends at the far one");
     }
 }

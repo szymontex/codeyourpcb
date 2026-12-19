@@ -152,6 +152,23 @@ impl NetPad {
 
 /// Every pad of `world` that is on a net, with its copper.
 pub fn net_pads(world: &mut BoardWorld, library: &FootprintLibrary) -> Vec<NetPad> {
+    pads_where(world, library, |net| net)
+}
+
+/// Every pad of `world` that is on no net. A trace can touch it all the same,
+/// and no trace is on its net: [`NetPad::net`] holds a number no net has.
+pub fn pads_on_no_net(world: &mut BoardWorld, library: &FootprintLibrary) -> Vec<NetPad> {
+    pads_where(world, library, |net| {
+        net.is_none().then(|| NetId::new(u32::MAX))
+    })
+}
+
+/// The pads `as_net` names a net for, given the net they are on.
+fn pads_where(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    as_net: impl Fn(Option<NetId>) -> Option<NetId>,
+) -> Vec<NetPad> {
     let ecs = world.ecs_mut();
     let mut pads = Vec::new();
     for (footprint_ref, nets, position, rotation) in
@@ -161,7 +178,7 @@ pub fn net_pads(world: &mut BoardWorld, library: &FootprintLibrary) -> Vec<NetPa
             continue;
         };
         for pad in &footprint.pads {
-            let Some(net) = nets.pin_net(&pad.number) else {
+            let Some(net) = as_net(nets.pin_net(&pad.number)) else {
                 continue;
             };
             let mask = pad.copper_mask();

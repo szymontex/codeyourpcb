@@ -165,6 +165,7 @@ pub fn import_ses_from_str(
         routes,
         vias,
         smoothing: None,
+        finishing: None,
     })
 }
 

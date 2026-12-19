@@ -90,9 +90,11 @@ fn route(fixture: &str, routed_name: &str) -> Routed {
     }
 }
 
-/// 7 shorts and 10 connections open before repair, 5 and 8 after. The winner
-/// says it was repaired and still says how many connections it left open: a
-/// repaired board with connections open is `Partial`, not `Complete`.
+/// 7 shorts and 10 connections open before repair, 5 and 8 after. Since
+/// 2026-12-19 one of the 8 is closed once the winner is chosen, and the shorts
+/// stay 5; a second could only be closed by a via 0.12mm from another hole. The winner says it was repaired and still says how many connections
+/// it left open: a repaired board with connections open is `Partial`, not
+/// `Complete`.
 #[test]
 fn esp32_starter_is_repaired_and_says_what_it_left_open() {
     let routed = route(
@@ -105,8 +107,8 @@ fn esp32_starter_is_repaired_and_says_what_it_left_open() {
         routed.said
     );
     assert!(
-        routed.said.contains("8 connection(s) could not be routed"),
-        "the run does not say 8 connections are open:\n{}",
+        routed.said.contains("7 connection(s) could not be routed"),
+        "the run does not say 7 connections are open:\n{}",
         routed.said
     );
     assert!(

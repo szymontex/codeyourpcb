@@ -184,6 +184,27 @@ pub struct RoutingResult {
     /// piece to a net, and by nothing else - so it is not serialized.
     #[serde(skip)]
     pub smoothing: Option<Box<SmoothingSnapshot>>,
+    /// Connections the routing left open and the router can still lay.
+    ///
+    /// Not among `routes` and `vias`, and not taken off the count of `status`:
+    /// routings are compared, and repaired, on what they negotiated.
+    /// [`finished`](Self::finished) adds them once one has been chosen.
+    #[serde(skip)]
+    pub finishing: Option<Box<Finishing>>,
+}
+
+/// Copper that closes connections a routing left open, and touches nothing.
+#[derive(Debug, Clone)]
+pub struct Finishing {
+    /// The segments to add.
+    pub routes: Vec<RouteSegment>,
+    /// The vias to add.
+    pub vias: Vec<ViaPlacement>,
+    /// How many open connections they close.
+    pub connections: usize,
+    /// Whether the routing is complete once every connection is closed. It is
+    /// not while two of its nets share copper.
+    pub clean: bool,
 }
 
 /// The copper just before and just after the smoother.
@@ -210,6 +231,7 @@ impl RoutingResult {
             routes,
             vias,
             smoothing: None,
+            finishing: None,
         }
     }
 
@@ -224,6 +246,7 @@ impl RoutingResult {
             routes,
             vias,
             smoothing: None,
+            finishing: None,
         }
     }
 
@@ -236,7 +259,28 @@ impl RoutingResult {
             routes: Vec::new(),
             vias: Vec::new(),
             smoothing: None,
+            finishing: None,
         }
+    }
+
+    /// The same routing with the connections in `finishing` laid.
+    pub fn finished(mut self) -> Self {
+        let Some(finishing) = self.finishing.take() else {
+            return self;
+        };
+        self.routes.extend(finishing.routes);
+        self.vias.extend(finishing.vias);
+        if let RoutingStatus::Partial { unrouted_count } = self.status {
+            let open = unrouted_count.saturating_sub(finishing.connections);
+            self.status = if open == 0 && finishing.clean {
+                RoutingStatus::Complete
+            } else {
+                RoutingStatus::Partial {
+                    unrouted_count: open,
+                }
+            };
+        }
+        self
     }
 
     /// Check if routing completed successfully.
@@ -268,6 +312,7 @@ impl Default for RoutingResult {
             routes: Vec::new(),
             vias: Vec::new(),
             smoothing: None,
+            finishing: None,
         }
     }
 }
@@ -609,5 +654,41 @@ mod tests {
         assert_eq!(metrics.layer_changes, 0);
         assert_eq!(metrics.unrouted_connections, 0);
         assert!(metrics.is_complete());
+    }
+
+    #[test]
+    fn a_finished_routing_counts_what_was_closed() {
+        let net = NetId::new(1);
+        let piece = |x: f64| {
+            let (from, to) = (Point::from_mm(x, 0.0), Point::from_mm(x + 1.0, 0.0));
+            RouteSegment::new(net, Layer::TopCopper, Nm::from_mm(0.2), from, to)
+        };
+        let left = |open: usize, closed: usize, clean: bool| {
+            let mut result = RoutingResult::partial(vec![piece(0.0)], Vec::new(), open);
+            result.finishing = Some(Box::new(Finishing {
+                routes: vec![piece(5.0)],
+                vias: vec![ViaPlacement::through_hole(
+                    net,
+                    Point::ORIGIN,
+                    Nm::from_mm(0.3),
+                )],
+                connections: closed,
+                clean,
+            }));
+            let result = result.finished();
+            assert_eq!((result.routes.len(), result.vias.len()), (2, 1));
+            assert!(result.finishing.is_none(), "it is laid once");
+            result.status
+        };
+        assert_eq!(
+            left(3, 1, true),
+            RoutingStatus::Partial { unrouted_count: 2 }
+        );
+        assert_eq!(left(1, 1, true), RoutingStatus::Complete);
+        // Two nets still share copper, and closing a connection does not help.
+        assert_eq!(
+            left(1, 1, false),
+            RoutingStatus::Partial { unrouted_count: 0 }
+        );
     }
 }
