@@ -1053,6 +1053,11 @@ impl Copper {
         ])
     }
 
+    /// The middle of the core.
+    pub(crate) fn middle(&self) -> Point {
+        aabb_center(&self.core)
+    }
+
     /// The four sides of the core.
     pub(crate) fn sides(&self) -> [([i64; 2], [i64; 2]); 4] {
         let c = self.corners();

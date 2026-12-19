@@ -998,7 +998,8 @@ Define keepout areas or copper pour zones:
 Four words open one of these blocks - `zone`, `keepout`, `flex` and `region` -
 and the properties inside are shared: `bounds`, `layer`, `net` for a pour,
 `stitch` for a pour that ties its two sides together, `hatch` for a pour filled
-as a mesh rather than as a sheet, and `radius` for a `flex` region that says how
+as a mesh rather than as a sheet, `priority` for the pour that keeps the ground
+two of them are drawn over, and `radius` for a `flex` region that says how
 tightly it is folded. The two rigid-flex words have their
 own section above: **A board that bends**.
 
@@ -1034,6 +1035,31 @@ zone <name> {
     stitch <pitch>
 }
 ```
+
+### Two pours over the same ground
+
+A supply island inside a ground plane is two pours drawn over the same copper.
+`priority` says which of them keeps it, and the number is KiCad's: the higher
+pour is filled as if the lower were not there, and the lower one stops the
+pour's clearance short of it. A pour that states none has priority 0.
+
+```
+zone GND {
+    bounds 1mm, 1mm to 39mm, 29mm
+    layer bottom
+    net GND
+}
+
+zone VCC {
+    bounds 10mm, 10mm to 20mm, 20mm
+    layer bottom
+    net VCC
+    priority 1
+}
+```
+
+Two pours of different nets with the same priority are a short nobody has
+decided, and `cypcb check` reports it naming both.
 
 ### Stitching a pour
 

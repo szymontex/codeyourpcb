@@ -2634,6 +2634,27 @@
         {
           "type": "SYMBOL",
           "name": "zone_hatch"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_priority"
+        }
+      ]
+    },
+    "zone_priority": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "priority"
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "number"
+          }
         }
       ]
     },

@@ -835,19 +835,31 @@ fn write_zones(
     rules: Option<&KicadDesignRules>,
     out: &mut String,
 ) {
-    let zones: Vec<(Zone, Option<ZoneOutline>, KeepoutKinds)> = {
+    let zones: Vec<(Zone, Option<ZoneOutline>, KeepoutKinds, u32)> = {
         // In the order the board was built. A keepout that forbids only some
         // kinds carries a component a pour does not, which puts the two in
         // different archetypes, and the archetypes are walked in an order of
         // their own: the zones were written in a different order on a second
         // save.
-        in_build_order::<(&Zone, Option<&ZoneOutline>, Option<&KeepoutKinds>)>(world.ecs_mut())
-            .into_iter()
-            .map(|(zone, outline, kinds)| (zone.clone(), outline.cloned(), KeepoutKinds::of(kinds)))
-            .collect()
+        in_build_order::<(
+            &Zone,
+            Option<&ZoneOutline>,
+            Option<&KeepoutKinds>,
+            Option<&cypcb_world::components::PourPriority>,
+        )>(world.ecs_mut())
+        .into_iter()
+        .map(|(zone, outline, kinds, priority)| {
+            (
+                zone.clone(),
+                outline.cloned(),
+                KeepoutKinds::of(kinds),
+                priority.map_or(0, |p| p.0),
+            )
+        })
+        .collect()
     };
 
-    for (zone, outline, kinds) in zones {
+    for (zone, outline, kinds, priority) in zones {
         // A flex region is not copper. It says which part of the board bends,
         // which KiCad has no area for - and writing it as a pour made it one
         // netless `(zone ...)` per copper layer, 32 of them for a region
@@ -891,6 +903,10 @@ fn write_zones(
         let _ = writeln!(out, "    {}", zone_layers(&layers));
         if let Some(name) = &zone.name {
             let _ = writeln!(out, "    (name \"{name}\")");
+        }
+        // KiCad leaves it out at 0 as well.
+        if priority != 0 && !keepout {
+            let _ = writeln!(out, "    (priority {priority})");
         }
         // `(hatch edge ...)` used to be written here as a literal. It sets
         // how KiCad *draws* the zone outline on screen - the format calls it

@@ -765,6 +765,16 @@ module.exports = grammar({
       $.zone_stitch,
       $.zone_radius,
       $.zone_hatch,
+      $.zone_priority,
+    ),
+
+    // priority 1
+    //
+    // Which pour keeps the ground two of them are drawn over: the higher
+    // number, as in KiCad. A whole number; a pour that states none has 0.
+    zone_priority: $ => seq(
+      'priority',
+      field('value', $.number),
     ),
 
     // hatch 0.3mm pitch 1mm

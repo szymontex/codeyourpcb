@@ -1780,6 +1780,11 @@ fn sync_zone(zone_def: &ZoneDef, world: &mut BoardWorld, _result: &mut SyncResul
         world.ecs_mut().entity_mut(entity).insert(radius);
     }
 
+    if let Some(priority) = zone_def.priority {
+        let priority = crate::components::PourPriority(priority);
+        world.ecs_mut().entity_mut(entity).insert(priority);
+    }
+
     // And the hatch, which is what the filler reads to make a mesh rather than
     // a sheet.
     if let Some(hatch) = &zone_def.hatch {

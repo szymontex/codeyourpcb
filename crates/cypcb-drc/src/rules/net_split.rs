@@ -23,7 +23,7 @@
 //! A piece with no trace, via or pour in it, whose every pin `UnroutedPinRule`
 //! already reports, is left to that rule: one fault, one line.
 
-use cypcb_core::Point;
+use cypcb_core::{Nm, Point};
 use cypcb_world::components::trace::{Trace, Via};
 use cypcb_world::components::Layer;
 use cypcb_world::components::{FootprintRef, NetConnections, NetId, Position, RefDes, Rotation};
@@ -143,6 +143,8 @@ struct Feature {
     bounds: AABB<[i64; 2]>,
     /// The copper itself, for a pad, a via or a pour.
     copper: Copper,
+    /// For a pour, the ground it gives up to pours of a higher priority.
+    given_up: Option<cypcb_world::copper::GivenUp>,
 }
 
 /// Every net with a pad, and the pieces its copper is in.
@@ -223,6 +225,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
                 layer_mask,
                 bounds: pad_box.copper.bounds(),
                 copper: pad_box.copper,
+                given_up: None,
             });
         }
     }
@@ -261,6 +264,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
                 layer_mask,
                 bounds,
                 copper: Copper::boxed(bounds),
+                given_up: None,
             });
         }
     }
@@ -278,6 +282,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
             layer_mask: via.copper_mask(),
             bounds: copper.bounds(),
             copper,
+            given_up: None,
         });
     }
 
@@ -297,6 +302,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
             layer_mask: teardrop.layer.to_copper_mask(),
             bounds,
             copper: Copper::boxed(bounds),
+            given_up: None,
         });
     }
 
@@ -319,6 +325,7 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
             layer_mask: zone.layer_mask,
             bounds,
             copper: Copper::boxed(bounds),
+            given_up: Some(pour.given_up.clone()),
         });
     }
 
@@ -457,10 +464,36 @@ fn pieces_of(features: &[&Feature]) -> Vec<Vec<usize>> {
     pieces
 }
 
+/// Whether `pour` has copper where `other` is, as far as pours of a higher
+/// priority go. Anything but a pour does, and so does a pour against a pour: two
+/// of one net that meet are asked about their outlines.
+fn holds(pour: &Feature, other: &Feature) -> bool {
+    let Some(given_up) = &pour.given_up else {
+        return true;
+    };
+    let layers = pour.layer_mask & other.layer_mask;
+    match &other.shape {
+        Shape::Pour | Shape::PourRing(_) => true,
+        Shape::Segment(segment) => {
+            let middle = Point::new(
+                Nm((segment.start.x.0 + segment.end.x.0) / 2),
+                Nm((segment.start.y.0 + segment.end.y.0) / 2),
+            );
+            [segment.start, middle, segment.end]
+                .into_iter()
+                .any(|at| given_up.keeps(layers, at))
+        }
+        _ => given_up.keeps(layers, other.copper.middle()),
+    }
+}
+
 /// Whether two features of one net are joined: `ClearanceRule` would measure
 /// no gap between them.
 fn touches(one: &Feature, other: &Feature) -> bool {
     if one.layer_mask & other.layer_mask == 0 || aabb_distance(&one.bounds, &other.bounds) > 0 {
+        return false;
+    }
+    if !holds(one, other) || !holds(other, one) {
         return false;
     }
     let ends = |segment: &PieceSegment| {

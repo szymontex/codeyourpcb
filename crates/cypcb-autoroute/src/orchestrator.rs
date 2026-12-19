@@ -18,7 +18,7 @@ use crate::cost::RoutingCost;
 use crate::grid::RoutingGrid;
 use crate::pathfinder::{find_path_with_zones, GridNode, PadZone};
 use crate::AutorouteConfig;
-use cypcb_world::components::{rotate_about_origin, ZoneOutline};
+use cypcb_world::components::{rotate_about_origin, Zone, ZoneOutline};
 
 /// A pad target for routing — the absolute position and layer info of a single pad.
 #[derive(Debug, Clone)]
@@ -119,28 +119,37 @@ pub fn extract_ratsnest(world: &mut BoardWorld, library: &FootprintLibrary) -> V
     // Copper pours, with the net each is poured to. A pad of that net sitting
     // inside one is already connected by the plane - routing to it would be
     // laying copper on top of copper.
-    let mut pours: Vec<(NetId, cypcb_core::Rect, Option<ZoneOutline>, u32)> = world
+    let mut drawn: Vec<(NetId, Zone, Option<ZoneOutline>)> = world
         .zones()
         .into_iter()
         .filter_map(|(_entity, zone)| {
             let net = zone.net?;
-            zone.is_keepout()
-                .not()
-                .then_some((net, zone.bounds, None, zone.layer_mask))
+            zone.is_keepout().not().then_some((net, zone, None))
         })
         .collect();
     // The pours drawn as a polygon connect what their ring holds, not what the
     // box round it does.
-    pours.extend(
+    drawn.extend(
         world
             .outlined_zones()
             .into_iter()
             .filter_map(|(_entity, zone, outline)| {
                 let net = zone.net?;
-                zone.is_copper_pour()
-                    .then_some((net, zone.bounds, Some(outline), zone.layer_mask))
+                zone.is_copper_pour().then_some((net, zone, Some(outline)))
             }),
     );
+    // Less the ground each gives up to a pour of a higher priority: a pad there
+    // has no copper of this one to sit in.
+    let pours: Vec<CoveringPour> = drawn
+        .into_iter()
+        .map(|(net, zone, outline)| CoveringPour {
+            given_up: cypcb_world::copper::given_up(world, &zone, outline.as_ref(), Nm::ZERO),
+            net,
+            bounds: zone.bounds,
+            outline,
+            layers: zone.layer_mask,
+        })
+        .collect();
 
     // Build a map: net_id -> Vec<PadTarget>
     let mut net_pads: HashMap<NetId, Vec<PadTarget>> = HashMap::new();
@@ -823,26 +832,29 @@ pub fn is_multi_layer(layer_mask: u32) -> bool {
     layer_mask.count_ones() > 1
 }
 
+/// A copper pour as the question "is this pad already connected" sees it.
+struct CoveringPour {
+    net: NetId,
+    bounds: cypcb_core::Rect,
+    outline: Option<ZoneOutline>,
+    layers: u32,
+    given_up: cypcb_world::copper::GivenUp,
+}
+
 /// Whether a pad is already connected by a copper pour of its own net.
 ///
 /// The pour has to be on a layer the pad reaches - a ground plane on the bottom
 /// does not connect a top-side SMD pad - and has to contain the pad's centre.
-fn covered_by_pour(
-    pours: &[(NetId, cypcb_core::Rect, Option<ZoneOutline>, u32)],
-    net: NetId,
-    position: Point,
-    pad_layers: u32,
-) -> bool {
-    pours
-        .iter()
-        .any(|(pour_net, bounds, outline, pour_layers)| {
-            *pour_net == net
-                && pour_layers & pad_layers != 0
-                && match outline {
-                    Some(outline) => outline.contains(position),
-                    None => bounds.contains(position),
-                }
-        })
+fn covered_by_pour(pours: &[CoveringPour], net: NetId, position: Point, pad_layers: u32) -> bool {
+    pours.iter().any(|pour| {
+        pour.net == net
+            && pour.layers & pad_layers != 0
+            && match &pour.outline {
+                Some(outline) => outline.contains(position),
+                None => pour.bounds.contains(position),
+            }
+            && pour.given_up.keeps(pour.layers & pad_layers, position)
+    })
 }
 
 #[cfg(test)]
@@ -861,7 +873,14 @@ mod tests {
             Point::from_mm(0.0, 20.0),
         ])
         .expect("an L");
-        let pours = vec![(net, l.bounds(), Some(l), 0b01)];
+        let pour = |bounds, outline| CoveringPour {
+            net,
+            bounds,
+            outline,
+            layers: 0b01,
+            given_up: Default::default(),
+        };
+        let pours = vec![pour(l.bounds(), Some(l))];
         // In the foot of the L, and on its edge.
         assert!(covered_by_pour(
             &pours,
@@ -896,7 +915,7 @@ mod tests {
             0b10
         ));
         // The control: the same pour as a rectangle covers the notch.
-        let boxed = vec![(net, pours[0].1, None, 0b01)];
+        let boxed = vec![pour(pours[0].bounds, None)];
         assert!(covered_by_pour(
             &boxed,
             net,
