@@ -535,3 +535,76 @@ fn a_round_pad_diagonal_to_an_inside_corner_is_measured_by_its_disc() {
         actual_mm(&found)
     );
 }
+
+/// A 2.0 x 0.4mm pad turned square to the diagonal, its middle `distance_nm`
+/// from `from` along it, so its long side is `distance_nm - 0.2mm` away. The
+/// box around it reaches 0.849mm from its middle in x and in y.
+fn turned_pad_beside(
+    from: (i64, i64),
+    distance_nm: f64,
+    hole: impl FnOnce(&mut BoardWorld, &mut Parts),
+) -> BoardWorld {
+    let mut world = board();
+    let mut parts = Parts::new();
+    hole(&mut world, &mut parts);
+    parts.place(
+        &mut world,
+        "TP1",
+        pad(PadShape::Rect, 2.0, 0.4),
+        along_diagonal(from, distance_nm),
+        135.0,
+        Some(NetId::new(2)),
+    );
+    parts.done(&mut world);
+    world
+}
+
+#[test]
+fn a_turned_pad_beside_an_opening_is_measured_by_its_side() {
+    // Both openings end in an arc of 0.5mm: 1.05 - 0.2 - 0.5 = 0.35mm of
+    // board, which clears 0.3mm, and 0.85 - 0.2 - 0.5 = 0.15mm, which does not.
+    for (distance, expected) in [(1_050_000.0, 0), (850_000.0, 1)] {
+        let mut world = turned_pad_beside((CENTRE, CENTRE), distance, mounting_hole);
+        let found = MountingHoleClearanceRule.check(&mut world, &edge_rules());
+        assert_eq!(found.len(), expected, "hole: {:?}", actual_mm(&found));
+
+        let end = (CENTRE + 700_000, CENTRE);
+        let mut world = turned_pad_beside(end, distance, slot);
+        let found = SlotClearanceRule.check(&mut world, &edge_rules());
+        assert_eq!(found.len(), expected, "slot: {:?}", actual_mm(&found));
+    }
+}
+
+#[test]
+fn a_turned_pad_beside_an_inside_corner_is_measured_by_its_side() {
+    // 0.607 - 0.2 = 0.407mm clears 0.35mm, and 0.324 - 0.2 = 0.124mm does not.
+    let rules = DesignRules {
+        min_edge_clearance: Nm::from_mm(0.35),
+        ..DesignRules::jlcpcb_2layer()
+    };
+    for (distance, expected) in [(-607_000.0, 0), (-324_000.0, 1)] {
+        let mut world = turned_pad_beside((20_000_000, 20_000_000), distance, |_, _| {});
+        l_board(&mut world);
+        let found = EdgeClearanceRule.check(&mut world, &rules);
+        assert_eq!(found.len(), expected, "{:?}", actual_mm(&found));
+    }
+}
+
+#[test]
+fn a_via_in_the_box_of_a_turned_pin_and_off_its_copper_leaves_it_unrouted() {
+    // A 0.6mm via against the long side of the pad, 0.2mm from its middle:
+    // 0.6mm out leaves 0.1mm of board, 0.45mm out overlaps by 0.05mm.
+    for (distance, expected) in [(600_000.0, 1), (450_000.0, 0)] {
+        let found = unrouted_after(
+            pad(PadShape::Rect, 2.0, 0.4),
+            135.0,
+            via_on_the_diagonal(distance),
+        );
+        assert_eq!(
+            unrouted_pins(&found).len(),
+            expected,
+            "{distance}: {:?}",
+            unrouted_pins(&found)
+        );
+    }
+}

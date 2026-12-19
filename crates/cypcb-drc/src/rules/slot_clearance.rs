@@ -124,6 +124,10 @@ impl DrcRule for SlotClearanceRule {
                 }
                 let pieces = copper.pieces(entry);
                 let gap_of = |piece: &Piece| match *piece {
+                    Piece::Area(copper) if copper.turned.is_some() => {
+                        let ends = [slot.start, slot.end].map(|p| [p.x.0, p.y.0]);
+                        copper.core_to_segment(ends[0], ends[1]).1 - slot.radius - copper.radius
+                    }
                     Piece::Area(copper) => {
                         let (lo, hi) = (copper.core.lower(), copper.core.upper());
                         box_to_slot_gap(slot, lo[0], lo[1], hi[0], hi[1]) - copper.radius
