@@ -165,9 +165,9 @@ CodeYourPCB occupies a unique niche: **the only code-first, standalone, browser-
 | Real-time multi-user | ❌ | ❌ | ❌ | ❌ | ✅ PCB CoDesign | ❌ | ❌ | ❌ | ✅ | ✅ |
 | Version control friendly | ✅ Text-based DSL | ✅ Text-based | ✅ Text-based | 🔶 S-expr text | ❌ Binary | ❌ Binary | ❌ Binary | ❌ Binary | ❌ Cloud-only | 🔶 Cloud VCS |
 | Git workflow | ✅ | ✅ | ✅ | 🔶 | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ |
-| MCP server (AI agents) | ❌ | ✅ `ato mcp` | ✅ `pcb-mcp` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ Copilot |
+| MCP server (AI agents) | ✅ `cypcb mcp` | ✅ `ato mcp` | ✅ `pcb-mcp` | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ Copilot |
 
-**Parity assessment:** 🚀 Share-by-URL and git-friendly text DSL are genuine advantages. Code-first tools (us, atopile, diodeinc) are inherently better for version control. Gap: no real-time multi-user editing, no MCP server for AI integration.
+**Parity assessment:** 🚀 Share-by-URL and git-friendly text DSL are genuine advantages. Code-first tools (us, atopile, diodeinc) are inherently better for version control. Gap: no real-time multi-user editing.
 
 ---
 
@@ -214,9 +214,9 @@ CodeYourPCB occupies a unique niche: **the only code-first, standalone, browser-
 | Signal integrity analysis | ❌ | ❌ | ❌ | 🔶 | ✅ Keysight | ✅ Sigrity | ❌ | ❌ | ❌ | 🔶 |
 | Trace width calculator | ✅ IPC-2221 | ❌ | ❌ | ❌ | 🔶 | 🔶 | ❌ | ❌ | ❌ | ❌ |
 | API / headless mode | ✅ `PcbEngine`: load, drc, route, export | ✅ Python API | ✅ Rust crates | ✅ kicad-cli | 🔶 | 🔶 | ❌ | ❌ | ❌ | ✅ |
-| AI / LLM integration | ❌ | ✅ MCP server | ✅ MCP server | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ Copilot + agents |
+| AI / LLM integration | ✅ MCP server | ✅ MCP server | ✅ MCP server | ❌ | ❌ | ❌ | ❌ | ❌ | ❌ | ✅ Copilot + agents |
 
-**Parity assessment:** We have good headless/API capabilities (WASM, CLI) and a unique trace width calculator. Gaps: no simulation, no plugin system, no AI integration. Flux.ai leads on AI features; KiCad/Altium/Allegro lead on plugin ecosystems.
+**Parity assessment:** We have good headless/API capabilities (WASM, CLI) and a unique trace width calculator. An AI agent drives the same commands through `cypcb mcp`. Gaps: no simulation, no plugin system. Flux.ai leads on AI features; KiCad/Altium/Allegro lead on plugin ecosystems.
 
 ---
 
@@ -252,7 +252,7 @@ Legend: 🚀 = CodeYourPCB advantage | ✅ = parity | 🔶 = partial | ❌ = com
 
 4. **PDF/SVG export** — Manufacturing documentation output. Straightforward addition to the export pipeline.
 5. **IPC-2581 export** — Modern manufacturing interchange format. diodeinc already has this.
-6. **MCP server** — AI agent integration. Both atopile and diodeinc have this. Enables AI-assisted design workflows.
+6. ~~**MCP server** — AI agent integration. Both atopile and diodeinc have this.~~ Done 2026-12-19: `cypcb mcp`, see `docs/mcp.md`.
 7. **v2 DSL: Physical units + constraint assertions** — Type-safe `10kohm` values and `assert within` checks. Close the language gap with atopile.
 
 ### Priority 3 — Differentiation (S08+)
@@ -296,6 +296,7 @@ a cell is downgraded or if the construct behind it stops working.
 | in-house autorouter | `cargo run -q --release --bin cypcb -- route --help` - `--in-house` is what a run does anyway; D1 closed on 2026-08-09 in favour of it |
 | LCSC in the BOM | `crates/cypcb-export/src/bom/csv.rs` writes the `LCSC Part #` column |
 | what export does **not** write | `cargo run -q --release --bin cypcb -- export --dry-run examples/blink.cypcb` - Gerber, Excellon, BOM, CPL and a job file, and nothing else |
+| the MCP server | `cargo test -p cypcb-cli --test the_mcp_server_answers` - starts `cypcb mcp`, calls the tools, and holds `docs/mcp.md` to the list the server gives |
 | what the language server answers | `cargo test -p cypcb-lsp --test the_manual_matches_the_server` - the manual and the server's `initialize` result are held to each other in both directions. Hover, completion and go-to-definition are what it advertises; references, rename, formatting and semantic tokens are not implemented |
 | what the 3D view draws | A part placed from the JLCPCB panel registers its EasyEDA model uuid: `viewer/src/main.ts` calls `register3DModel(pkg, footprint.modelUuid)`, `viewer/src/wasm.ts` hands it to the engine (replaying whatever arrived before the engine existed), the snapshot carries it as `model_3d`, and `renderer3d.ts` fetches the OBJ and replaces the placeholder mesh named for that component's refdes. Nothing assigns a model from the language |
 | what the browser API exposes | `cargo test -p cypcb-cli --test the_matrix_is_honest_about_us` holds the row against `crates/cypcb-render/src/lib.rs`, where `PcbEngine`'s `#[wasm_bindgen]` methods are declared. `Browser (zero install)` is the one row here nobody can test from a command line: it is a claim about how the thing is delivered, not about what it does |
