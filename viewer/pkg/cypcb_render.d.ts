@@ -95,6 +95,17 @@ export class PcbEngine {
      */
     drc_table(): string;
     /**
+     * Give a trace other segments and leave everything else about it alone:
+     * its id, net, layer, width, lock and neck.
+     *
+     * `segments_json` is a flat array of five numbers a segment, in
+     * nanometres: `[x1,y1,x2,y2,width, ...]`, the width 0 where the segment
+     * runs at the trace's own. Returns a ticket for [`Self::restore_trace`],
+     * or `u32::MAX` when there is no such trace or the array does not read;
+     * the trace is then as it was.
+     */
+    edit_trace(trace_id: number, segments_json: string): number;
+    /**
      * Export all traces and vias as DSL `trace` blocks.
      *
      * Iterates all Trace and Via entities in the ECS, groups them by net,
@@ -294,6 +305,13 @@ export class PcbEngine {
      */
     remove_trace(trace_id: number): boolean;
     /**
+     * Put a trace back as it stood when the ticket was given.
+     *
+     * Returns the trace's id, or `u32::MAX` when the ticket is from a board
+     * that is no longer loaded.
+     */
+    restore_trace(ticket: number): number;
+    /**
      * Rotate a component by delta millidegrees.
      *
      * Finds the component by reference designator and applies the rotation.
@@ -313,6 +331,15 @@ export class PcbEngine {
      * Returns `true` on success, `false` if no board entity exists.
      */
     set_board_size(width_nm: bigint, height_nm: bigint): boolean;
+    /**
+     * Take a trace off the board so that it can be put back.
+     *
+     * Returns a ticket for [`Self::restore_trace`], or `u32::MAX` when there is
+     * no such trace. [`Self::remove_trace`] is for copper nobody will ask for
+     * again: a trace rebuilt from its net, its layer and one width comes back
+     * unlocked, without its neck, its curve or the widths of its segments.
+     */
+    take_trace(trace_id: number): number;
     /**
      * Get the number of trace entities in the world.
      */
@@ -348,6 +375,7 @@ export interface InitOutput {
     readonly pcbengine_design_as_dsl: (a: number, b: number) => void;
     readonly pcbengine_design_not_written: (a: number, b: number) => void;
     readonly pcbengine_drc_table: (a: number, b: number) => void;
+    readonly pcbengine_edit_trace: (a: number, b: number, c: number, d: number) => number;
     readonly pcbengine_export_traces_as_dsl: (a: number, b: number) => void;
     readonly pcbengine_get_diagnostics_json: (a: number, b: number) => void;
     readonly pcbengine_get_min_clearance_nm: (a: number) => bigint;
@@ -367,9 +395,11 @@ export interface InitOutput {
     readonly pcbengine_register_3d_model: (a: number, b: number, c: number, d: number, e: number) => void;
     readonly pcbengine_register_footprint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
     readonly pcbengine_remove_trace: (a: number, b: number) => number;
+    readonly pcbengine_restore_trace: (a: number, b: number) => number;
     readonly pcbengine_rotate_component: (a: number, b: number, c: number, d: number) => number;
     readonly pcbengine_run_drc_incremental: (a: number) => number;
     readonly pcbengine_set_board_size: (a: number, b: bigint, c: bigint) => number;
+    readonly pcbengine_take_trace: (a: number, b: number) => number;
     readonly pcbengine_trace_count: (a: number) => number;
     readonly pcbengine_trace_width_notes_for_current_ma: (a: number, b: number, c: number) => void;
     readonly __wbindgen_export: (a: number, b: number) => number;

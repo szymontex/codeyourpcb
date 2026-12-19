@@ -116,6 +116,19 @@ pub struct PcbEngine {
     /// which 3D model a package has, and the viewer learns it from a supplier
     /// at runtime.
     model_3d: std::collections::HashMap<String, String>,
+    /// Traces as they stood before an edit, by ticket. Every load forgets
+    /// them: a ticket names an entity of the board it was taken from.
+    remembered: Vec<TraceState>,
+}
+
+/// A trace as it stood before an edit, with everything the board holds about
+/// it, so undoing the edit gives back the same copper.
+struct TraceState {
+    entity: Entity,
+    trace: cypcb_world::components::trace::Trace,
+    net: Option<cypcb_world::NetId>,
+    neck: Option<cypcb_world::components::trace::TraceNeck>,
+    curve: Option<cypcb_world::components::trace::Curve>,
 }
 
 // WASM-exposed methods
@@ -137,6 +150,7 @@ impl PcbEngine {
             drc_duration_ms: 0,
             #[cfg(any(feature = "native", feature = "wasm"))]
             model_3d: std::collections::HashMap::new(),
+            remembered: Vec::new(),
         }
     }
 
@@ -404,6 +418,7 @@ impl PcbEngine {
     ) -> String {
         self.source = source.to_string();
         self.world.clear();
+        self.remembered.clear();
         self.violations.clear();
         self.accepted.clear();
         self.unmatched.clear();
@@ -531,6 +546,7 @@ impl PcbEngine {
     pub fn load_kicad(&mut self, source: &str) -> String {
         self.source = source.to_string();
         self.world.clear();
+        self.remembered.clear();
         self.violations.clear();
         self.accepted.clear();
         self.unmatched.clear();
@@ -558,6 +574,7 @@ impl PcbEngine {
         }
 
         self.world = parsed.world;
+        self.remembered.clear();
         self.footprint_lib = parsed.library;
         self.world.set_footprints(self.footprint_lib.clone());
         self.world
@@ -700,6 +717,104 @@ impl PcbEngine {
         } else {
             false
         }
+    }
+
+    /// Take a trace off the board so that it can be put back.
+    ///
+    /// Returns a ticket for [`Self::restore_trace`], or `u32::MAX` when there is
+    /// no such trace. [`Self::remove_trace`] is for copper nobody will ask for
+    /// again: a trace rebuilt from its net, its layer and one width comes back
+    /// unlocked, without its neck, its curve or the widths of its segments.
+    pub fn take_trace(&mut self, trace_id: u32) -> u32 {
+        use cypcb_world::components::trace::{Curve, Trace as TraceComp, TraceNeck};
+
+        let Some(ticket) = self.remember_trace(trace_id) else {
+            return u32::MAX;
+        };
+        let entity = self.remembered[ticket].entity;
+        // The entity stays, empty, so the trace comes back under the id every
+        // earlier step of the undo history knows it by.
+        self.world
+            .ecs_mut()
+            .entity_mut(entity)
+            .remove::<(TraceComp, TraceNeck, Curve, cypcb_world::NetId)>();
+        self.rebuild_spatial_index_full();
+        u32::try_from(ticket).unwrap_or(u32::MAX)
+    }
+
+    /// Give a trace other segments and leave everything else about it alone:
+    /// its id, net, layer, width, lock and neck.
+    ///
+    /// `segments_json` is a flat array of five numbers a segment, in
+    /// nanometres: `[x1,y1,x2,y2,width, ...]`, the width 0 where the segment
+    /// runs at the trace's own. Returns a ticket for [`Self::restore_trace`],
+    /// or `u32::MAX` when there is no such trace or the array does not read;
+    /// the trace is then as it was.
+    pub fn edit_trace(&mut self, trace_id: u32, segments_json: &str) -> u32 {
+        use cypcb_world::components::trace::{
+            Curve, Trace as TraceComp, TraceSegment, TraceSource,
+        };
+
+        let Ok(numbers) = serde_json::from_str::<Vec<i64>>(segments_json) else {
+            return u32::MAX;
+        };
+        if numbers.is_empty() || !numbers.len().is_multiple_of(5) {
+            return u32::MAX;
+        }
+        let segments: Vec<TraceSegment> = numbers
+            .chunks_exact(5)
+            .map(|chunk| {
+                let mut segment = TraceSegment::new(
+                    Point::new(Nm(chunk[0]), Nm(chunk[1])),
+                    Point::new(Nm(chunk[2]), Nm(chunk[3])),
+                );
+                segment.width = (chunk[4] > 0).then_some(Nm(chunk[4]));
+                segment
+            })
+            .collect();
+
+        let Some(ticket) = self.remember_trace(trace_id) else {
+            return u32::MAX;
+        };
+        let state = &self.remembered[ticket];
+        let (entity, mut trace) = (state.entity, state.trace.clone());
+        trace.segments = segments;
+        trace.source = TraceSource::Manual;
+        let mut on_board = self.world.ecs_mut().entity_mut(entity);
+        // Copper somebody moved by hand is no longer the arc it was drawn as.
+        on_board.insert::<TraceComp>(trace).remove::<Curve>();
+        self.rebuild_spatial_index_full();
+        u32::try_from(ticket).unwrap_or(u32::MAX)
+    }
+
+    /// Put a trace back as it stood when the ticket was given.
+    ///
+    /// Returns the trace's id, or `u32::MAX` when the ticket is from a board
+    /// that is no longer loaded.
+    pub fn restore_trace(&mut self, ticket: u32) -> u32 {
+        use cypcb_world::components::trace::{Curve, TraceNeck};
+
+        let Some(state) = self.remembered.get(ticket as usize) else {
+            return u32::MAX;
+        };
+        let Ok(mut on_board) = self.world.ecs_mut().get_entity_mut(state.entity) else {
+            return u32::MAX;
+        };
+        on_board.insert(state.trace.clone());
+        if let Some(net) = state.net {
+            on_board.insert(net);
+        }
+        match state.neck {
+            Some(neck) => on_board.insert(neck),
+            None => on_board.remove::<TraceNeck>(),
+        };
+        match state.curve {
+            Some(curve) => on_board.insert(curve),
+            None => on_board.remove::<Curve>(),
+        };
+        let id = state.entity.index();
+        self.rebuild_spatial_index_full();
+        id
     }
 
     /// Query for a trace entity at a given point with tolerance.
@@ -1313,6 +1428,23 @@ impl PcbEngine {
             .find(|&entity| entity.index() == trace_id)
     }
 
+    /// Keep a trace as it stands now, and say where it is kept.
+    fn remember_trace(&mut self, trace_id: u32) -> Option<usize> {
+        let entity = self.find_trace_entity(trace_id)?;
+        let state = TraceState {
+            entity,
+            trace: self
+                .world
+                .get::<cypcb_world::components::trace::Trace>(entity)?
+                .clone(),
+            net: self.world.get(entity).copied(),
+            neck: self.world.get(entity).copied(),
+            curve: self.world.get(entity).copied(),
+        };
+        self.remembered.push(state);
+        Some(self.remembered.len() - 1)
+    }
+
     /// Get the number of DRC violations from the last load.
     pub fn violation_count(&self) -> usize {
         self.violations.len()
@@ -1327,6 +1459,7 @@ impl PcbEngine {
     #[allow(dead_code)] // Reserved for snapshot-based rendering path
     fn populate_from_snapshot(&mut self, snapshot: &BoardSnapshot) {
         self.world.clear();
+        self.remembered.clear();
         self.violations.clear();
         self.accepted.clear();
         self.unmatched.clear();

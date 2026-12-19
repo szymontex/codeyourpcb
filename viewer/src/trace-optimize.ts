@@ -10,10 +10,11 @@
  *   sections with shorter 2-segment alternatives
  */
 
-import type { TraceSegmentInfo, BoardSnapshot } from './types';
+import type { TraceInfo, TraceSegmentInfo, BoardSnapshot } from './types';
 import { type Vec2, Dir45, dirFromSeg, angleBetween, AngleType } from './direction45';
-import { traceVertices } from './trace-edit';
+import { leavesABranchBehind, runVertices, runsOf } from './trace-edit';
 import { checkRouteObstacles } from './routing';
+import { segmentWidth } from './trace-width';
 
 /**
  * Simplify a trace by removing redundant vertices.
@@ -27,7 +28,7 @@ import { checkRouteObstacles } from './routing';
 function simplifyTrace(segments: TraceSegmentInfo[]): TraceSegmentInfo[] {
   if (segments.length <= 1) return segments;
 
-  const pts = traceVertices({ segments, id: 0, width: 0, layer: '', net_name: '', locked: false } as any);
+  const pts = runVertices(segments);
   if (pts.length < 2) return segments;
 
   // Pass 1: remove zero-length segments and merge colinear
@@ -60,7 +61,30 @@ function simplifyTrace(segments: TraceSegmentInfo[]): TraceSegmentInfo[] {
 }
 
 /**
- * Optimize a trace by trying to reduce segment count.
+ * Optimize every run of a trace on its own.
+ *
+ * A trace is a net's copper on one layer, branches and all. Read as one line
+ * it was given copper from the end of each branch to the start of the next.
+ */
+export function optimizeTrace(
+  trace: TraceInfo,
+  snapshot?: BoardSnapshot | null,
+  clearance?: number,
+  padNetMap?: Map<string, string>,
+): TraceSegmentInfo[] {
+  return runsOf(trace.segments).flatMap(([from, to]) => {
+    const run = trace.segments.slice(from, to);
+    const { width } = run[0];
+    const shorter = optimizeRun(
+      run, snapshot, trace.net_name || '', clearance, Number(segmentWidth(trace, run[0])), padNetMap,
+    );
+    if (leavesABranchBehind(trace, from, to, shorter)) return run;
+    return width === undefined ? shorter : shorter.map((s) => ({ ...s, width }));
+  });
+}
+
+/**
+ * Optimize a run by trying to reduce segment count.
  *
  * For each consecutive triplet of segments (4 points), tries to replace
  * the middle section with a shorter BuildInitialTrace path. If the result
@@ -69,7 +93,7 @@ function simplifyTrace(segments: TraceSegmentInfo[]): TraceSegmentInfo[] {
  * Preserves first and last point (pad connections).
  * Maintains 45° constraint via BuildInitialTrace.
  */
-export function optimizeTrace(
+function optimizeRun(
   segments: TraceSegmentInfo[],
   snapshot?: BoardSnapshot | null,
   netName?: string,

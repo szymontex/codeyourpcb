@@ -20,7 +20,8 @@ function nearestPointOnSeg(px: number, py: number, ax: number, ay: number, bx: n
   const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
   return { x: ax + t * dx, y: ay + t * dy };
 }
-import { hitTestTraceSegment, dragSegment, dragCorner, tracesInRect, componentsInRect, type TraceSegmentHit } from './trace-edit';
+import { hitTestTraceSegment, dragSegment, dragCorner, runVertices, splitAt, tracesInRect, componentsInRect, type TraceEdit, type TraceSegmentHit } from './trace-edit';
+import { segmentWidth } from './trace-width';
 import type { Vec2 } from './direction45';
 import {
   createRoutingState,
@@ -87,8 +88,8 @@ export interface InteractionState {
   onStatus?: (message: string) => void;
   /** Callback when routing ends (complete or cancel) — clear highlightedNet */
   onRouteEnd?: () => void;
-  /** Callback when a trace is edited via drag (segment/corner move, for undo stack) */
-  onTraceEdit?: (oldTraceId: number, netName: string, layer: string, width: number, oldSegments: number[], newSegments: number[]) => void;
+  /** Callback when a trace is given other segments (a drag, a split), for the undo stack */
+  onTraceEdit?: (traceId: number, netName: string, segments: TraceSegmentInfo[]) => void;
   /** Callback when rectangle selection completes */
   onRectSelect?: (traceIds: number[], componentRefdes: string[]) => void;
   /** Callback to optimize/simplify a trace (Ctrl+L) */
@@ -102,9 +103,8 @@ export interface InteractionState {
 /** State for trace segment/corner drag editing */
 export interface DragEditState {
   hit: TraceSegmentHit;
-  originalSegments: TraceSegmentInfo[];
-  previewSegments: TraceSegmentInfo[] | null;
-  isCornerDrag: boolean;
+  /** What the drag makes of the trace; null when it cannot be done. */
+  edit: TraceEdit | null;
   /** True if preview collides with pads of other nets */
   hasCollision?: boolean;
 }
@@ -202,73 +202,6 @@ function findTraceAtPoint(
   return null;
 }
 
-/**
- * Split an existing trace at a junction point — KiCad SplitAdjacentSegments.
- * Removes the original trace and adds two new traces:
- * one from trace start to junction, one from junction to trace end.
- */
-function splitTraceAtPoint(
-  engine: PcbEngine,
-  trace: import('./types').TraceInfo,
-  segIdx: number,
-  junctionPt: Vec2,
-  onTraceAdd?: (net: string, layer: string, width: number, segs: number[]) => void,
-): void {
-  const seg = trace.segments[segIdx];
-  const sx = Number(seg.start_x), sy = Number(seg.start_y);
-  const ex = Number(seg.end_x), ey = Number(seg.end_y);
-  const jx = Math.round(junctionPt.x), jy = Math.round(junctionPt.y);
-
-  // Don't split if junction is at segment endpoint
-  if ((Math.abs(jx - sx) < 100 && Math.abs(jy - sy) < 100) ||
-      (Math.abs(jx - ex) < 100 && Math.abs(jy - ey) < 100)) {
-    return;
-  }
-
-  // Remove original trace
-  engine.remove_trace(trace.id);
-
-  const net = trace.net_name || '';
-  const layer = trace.layer || 'Top';
-  const width = Number(trace.width);
-
-  // Build segments BEFORE junction
-  const segsBefore: number[] = [];
-  for (let i = 0; i <= segIdx; i++) {
-    const s = trace.segments[i];
-    if (i < segIdx) {
-      segsBefore.push(Math.round(Number(s.start_x)), Math.round(Number(s.start_y)),
-                       Math.round(Number(s.end_x)), Math.round(Number(s.end_y)));
-    } else {
-      // Last segment before junction: start → junction
-      segsBefore.push(Math.round(Number(s.start_x)), Math.round(Number(s.start_y)), jx, jy);
-    }
-  }
-
-  // Build segments AFTER junction
-  const segsAfter: number[] = [];
-  for (let i = segIdx; i < trace.segments.length; i++) {
-    const s = trace.segments[i];
-    if (i === segIdx) {
-      // First segment after junction: junction → end
-      segsAfter.push(jx, jy, Math.round(Number(s.end_x)), Math.round(Number(s.end_y)));
-    } else {
-      segsAfter.push(Math.round(Number(s.start_x)), Math.round(Number(s.start_y)),
-                      Math.round(Number(s.end_x)), Math.round(Number(s.end_y)));
-    }
-  }
-
-  // Add both halves
-  if (segsBefore.length >= 4) {
-    if (onTraceAdd) onTraceAdd(net, layer, width, segsBefore);
-    else engine.add_trace(net, layer, width, segsBefore);
-  }
-  if (segsAfter.length >= 4) {
-    if (onTraceAdd) onTraceAdd(net, layer, width, segsAfter);
-    else engine.add_trace(net, layer, width, segsAfter);
-  }
-}
-
 export function setupInteraction(
   canvas: HTMLCanvasElement,
   state: InteractionState
@@ -288,8 +221,6 @@ export function setupInteraction(
   // Trace drag edit state (segment or corner drag)
   let traceDrag: {
     hit: TraceSegmentHit;
-    originalSegments: TraceSegmentInfo[];
-    isCornerDrag: boolean;
     startWorldX: number;
     startWorldY: number;
     moved: boolean; // true once mouse moves beyond dead zone
@@ -407,8 +338,6 @@ export function setupInteraction(
           // Start potential trace drag (confirmed after dead zone)
           traceDrag = {
             hit: segHit,
-            originalSegments: [...segHit.trace.segments],
-            isCornerDrag: segHit.nearCorner,
             startWorldX: worldX,
             startWorldY: worldY,
             moved: false,
@@ -505,34 +434,21 @@ export function setupInteraction(
       const [worldX, worldY] = screenToWorld(state.viewport, sx, sy);
       const newPos: Vec2 = { x: worldX, y: worldY };
 
-      let previewSegs: TraceSegmentInfo[] | null;
-      if (traceDrag.isCornerDrag && traceDrag.hit.cornerIndex !== undefined) {
-        previewSegs = dragCorner(traceDrag.originalSegments, traceDrag.hit.cornerIndex, newPos);
-      } else {
-        previewSegs = dragSegment(traceDrag.originalSegments, traceDrag.hit.segmentIndex, newPos);
-      }
+      const { hit } = traceDrag;
+      const edit = hit.corner
+        ? dragCorner(hit.trace, hit.segmentIndex, hit.corner, newPos)
+        : dragSegment(hit.trace, hit.segmentIndex, newPos);
 
-      // Check if new segments collide with pads of other nets
+      // Check if what moved collides with copper of other nets
       let hasCollision = false;
-      if (previewSegs && state.snapshot && state.padNetMap) {
-        const traceNet = traceDrag.hit.trace.net_name || '';
-        const path: Vec2[] = previewSegs.length > 0
-          ? [{ x: previewSegs[0].start_x, y: previewSegs[0].start_y },
-             ...previewSegs.map(s => ({ x: s.end_x, y: s.end_y }))]
-          : [];
-        if (path.length >= 2) {
-          const obstacles = checkRouteObstacles(path, state.snapshot, traceNet, 150_000, Number(traceDrag.hit.trace.width), state.padNetMap);
-          hasCollision = obstacles.length > 0;
-        }
+      if (edit && state.snapshot && state.padNetMap) {
+        const width = Number(segmentWidth(hit.trace, edit.moved[0]));
+        hasCollision = checkRouteObstacles(
+          runVertices(edit.moved), state.snapshot, hit.trace.net_name || '', 150_000, width, state.padNetMap,
+        ).length > 0;
       }
 
-      state.dragEdit = {
-        hit: traceDrag.hit,
-        originalSegments: traceDrag.originalSegments,
-        previewSegments: hasCollision ? null : previewSegs, // null = red/invalid
-        isCornerDrag: traceDrag.isCornerDrag,
-        hasCollision,
-      };
+      state.dragEdit = { hit, edit: hasCollision ? null : edit, hasCollision };
       state.dirty = true;
       return;
     }
@@ -599,33 +515,11 @@ export function setupInteraction(
 
     // Finish trace drag — commit via undo stack
     if (traceDrag) {
-      if (traceDrag.moved && state.dragEdit?.previewSegments && !state.dragEdit?.hasCollision) {
-        const hit = traceDrag.hit;
-        const oldSegs = traceDrag.originalSegments;
-        const newSegs = state.dragEdit.previewSegments;
-
-        // Build flat segment arrays for undo command
-        const oldFlat: number[] = [];
-        for (const s of oldSegs) {
-          oldFlat.push(Math.round(s.start_x), Math.round(s.start_y), Math.round(s.end_x), Math.round(s.end_y));
-        }
-        const newFlat: number[] = [];
-        for (const s of newSegs) {
-          newFlat.push(Math.round(s.start_x), Math.round(s.start_y), Math.round(s.end_x), Math.round(s.end_y));
-        }
-
-        if (state.onTraceEdit) {
-          state.onTraceEdit(
-            hit.traceId,
-            hit.trace.net_name,
-            hit.trace.layer,
-            hit.trace.width,
-            oldFlat,
-            newFlat,
-          );
-        }
-
-        console.log(`[TraceDrag] Committed ${traceDrag.isCornerDrag ? 'corner' : 'segment'} drag on trace ${hit.traceId}`);
+      const edit = state.dragEdit?.edit;
+      if (traceDrag.moved && edit) {
+        const { trace } = traceDrag.hit;
+        state.onTraceEdit?.(trace.id, trace.net_name, edit.segments);
+        console.log(`[TraceDrag] Committed ${traceDrag.hit.corner ? 'corner' : 'segment'} drag on trace ${trace.id}`);
       }
       traceDrag = null;
       state.dragEdit = null;
@@ -813,7 +707,10 @@ export function setupInteraction(
 
             // Split the existing trace at the junction point (KiCad SplitAdjacentSegments)
             if (targetTrace) {
-              splitTraceAtPoint(state.engine, targetTrace.trace, targetTrace.segmentIndex, snapPt, state.onTraceAdd);
+              const { trace, segmentIndex } = targetTrace;
+              const split = splitAt(trace, segmentIndex, snapPt);
+              if (split && state.onTraceEdit) state.onTraceEdit(trace.id, trace.net_name, split);
+              else if (split) state.engine.edit_trace(trace.id, split);
             }
           }
 

@@ -248,6 +248,25 @@ export class PcbEngine {
         }
     }
     /**
+     * Give a trace other segments and leave everything else about it alone:
+     * its id, net, layer, width, lock and neck.
+     *
+     * `segments_json` is a flat array of five numbers a segment, in
+     * nanometres: `[x1,y1,x2,y2,width, ...]`, the width 0 where the segment
+     * runs at the trace's own. Returns a ticket for [`Self::restore_trace`],
+     * or `u32::MAX` when there is no such trace or the array does not read;
+     * the trace is then as it was.
+     * @param {number} trace_id
+     * @param {string} segments_json
+     * @returns {number}
+     */
+    edit_trace(trace_id, segments_json) {
+        const ptr0 = passStringToWasm0(segments_json, wasm.__wbindgen_export, wasm.__wbindgen_export2);
+        const len0 = WASM_VECTOR_LEN;
+        const ret = wasm.pcbengine_edit_trace(this.__wbg_ptr, trace_id, ptr0, len0);
+        return ret >>> 0;
+    }
+    /**
      * Export all traces and vias as DSL `trace` blocks.
      *
      * Iterates all Trace and Via entities in the ECS, groups them by net,
@@ -705,6 +724,18 @@ export class PcbEngine {
         return ret !== 0;
     }
     /**
+     * Put a trace back as it stood when the ticket was given.
+     *
+     * Returns the trace's id, or `u32::MAX` when the ticket is from a board
+     * that is no longer loaded.
+     * @param {number} ticket
+     * @returns {number}
+     */
+    restore_trace(ticket) {
+        const ret = wasm.pcbengine_restore_trace(this.__wbg_ptr, ticket);
+        return ret >>> 0;
+    }
+    /**
      * Rotate a component by delta millidegrees.
      *
      * Finds the component by reference designator and applies the rotation.
@@ -741,6 +772,20 @@ export class PcbEngine {
     set_board_size(width_nm, height_nm) {
         const ret = wasm.pcbengine_set_board_size(this.__wbg_ptr, width_nm, height_nm);
         return ret !== 0;
+    }
+    /**
+     * Take a trace off the board so that it can be put back.
+     *
+     * Returns a ticket for [`Self::restore_trace`], or `u32::MAX` when there is
+     * no such trace. [`Self::remove_trace`] is for copper nobody will ask for
+     * again: a trace rebuilt from its net, its layer and one width comes back
+     * unlocked, without its neck, its curve or the widths of its segments.
+     * @param {number} trace_id
+     * @returns {number}
+     */
+    take_trace(trace_id) {
+        const ret = wasm.pcbengine_take_trace(this.__wbg_ptr, trace_id);
+        return ret >>> 0;
     }
     /**
      * Get the number of trace entities in the world.

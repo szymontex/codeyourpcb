@@ -20,7 +20,7 @@ import { LAYER_COLORS, getPadColor, getTraceColor, getThemeColors, netColor, bri
 import { formatDimension } from './units';
 import { netLabelSpots } from './net-labels';
 import { getPreference } from './settings';
-import { byWidth } from './trace-width';
+import { byWidth, segmentWidth } from './trace-width';
 
 export interface RenderState {
   snapshot: BoardSnapshot | null;
@@ -261,7 +261,7 @@ export function render(ctx: CanvasRenderingContext2D, state: RenderState): void 
   }
 
   // Draw drag-edit preview (trace segment/corner being dragged)
-  if (state.dragEdit?.previewSegments) {
+  if (state.dragEdit?.edit) {
     drawDragEditPreview(ctx, viewport, state.dragEdit);
   }
 
@@ -1424,12 +1424,19 @@ function drawSolderMask(
 function drawDragEditPreview(
   ctx: CanvasRenderingContext2D, vp: Viewport, dragEdit: DragEditState,
 ): void {
-  if (!dragEdit.previewSegments || dragEdit.previewSegments.length === 0) return;
-
-  const trace = dragEdit.hit.trace;
+  if (!dragEdit.edit) return;
+  const { trace } = dragEdit.hit;
+  const { moved } = dragEdit.edit;
   const color = netColor(trace.net_name || 'default');
-  const trackWidth = trace.width * vp.scale;
-  const drawWidth = Math.max(trackWidth, 2);
+  const drawWidth = Math.max(Number(segmentWidth(trace, moved[0])) * vp.scale, 2);
+  const stroke = (segments: TraceInfo['segments']) => {
+    ctx.beginPath();
+    for (const seg of segments) {
+      ctx.moveTo(...worldToScreen(vp, seg.start_x, seg.start_y));
+      ctx.lineTo(...worldToScreen(vp, seg.end_x, seg.end_y));
+    }
+    ctx.stroke();
+  };
 
   ctx.save();
   ctx.lineCap = 'round';
@@ -1439,52 +1446,30 @@ function drawDragEditPreview(
   ctx.globalAlpha = 0.25;
   ctx.strokeStyle = color;
   ctx.lineWidth = drawWidth;
-  ctx.beginPath();
-  if (trace.segments.length > 0) {
-    const [sx, sy] = worldToScreen(vp, trace.segments[0].start_x, trace.segments[0].start_y);
-    ctx.moveTo(sx, sy);
-    for (const seg of trace.segments) {
-      const [ex, ey] = worldToScreen(vp, seg.end_x, seg.end_y);
-      ctx.lineTo(ex, ey);
-    }
-  }
-  ctx.stroke();
+  stroke(trace.segments);
 
-  // Draw preview segments bright
+  // Draw what moved, bright
   ctx.globalAlpha = 0.85;
   ctx.setLineDash([6, 3]);
   ctx.strokeStyle = brightenColor(color, 20);
-  ctx.lineWidth = drawWidth;
-  ctx.beginPath();
-  const previewSegs = dragEdit.previewSegments;
-  if (previewSegs.length > 0) {
-    const [sx, sy] = worldToScreen(vp, previewSegs[0].start_x, previewSegs[0].start_y);
-    ctx.moveTo(sx, sy);
-    for (const seg of previewSegs) {
-      const [ex, ey] = worldToScreen(vp, seg.end_x, seg.end_y);
-      ctx.lineTo(ex, ey);
-    }
-  }
-  ctx.stroke();
+  stroke(moved);
 
   // Draw corner dots on preview
   ctx.setLineDash([]);
   ctx.globalAlpha = 1.0;
-  for (const seg of previewSegs) {
+  for (const seg of moved) {
     const [sx, sy] = worldToScreen(vp, seg.start_x, seg.start_y);
     ctx.beginPath();
     ctx.arc(sx, sy, 3, 0, Math.PI * 2);
     ctx.fillStyle = colorWithAlpha(color, 0.7);
     ctx.fill();
   }
-  if (previewSegs.length > 0) {
-    const last = previewSegs[previewSegs.length - 1];
-    const [ex, ey] = worldToScreen(vp, last.end_x, last.end_y);
-    ctx.beginPath();
-    ctx.arc(ex, ey, 3, 0, Math.PI * 2);
-    ctx.fillStyle = colorWithAlpha(color, 0.7);
-    ctx.fill();
-  }
+  const last = moved[moved.length - 1];
+  const [ex, ey] = worldToScreen(vp, last.end_x, last.end_y);
+  ctx.beginPath();
+  ctx.arc(ex, ey, 3, 0, Math.PI * 2);
+  ctx.fillStyle = colorWithAlpha(color, 0.7);
+  ctx.fill();
 
   ctx.restore();
 }
