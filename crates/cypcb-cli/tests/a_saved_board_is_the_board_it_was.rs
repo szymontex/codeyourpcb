@@ -20,7 +20,7 @@ use std::path::{Path, PathBuf};
 
 use cypcb_fixtures::tree::tracked_in;
 use cypcb_world::components::trace::{Trace, TraceSource, Via};
-use cypcb_world::components::zone::Zone;
+use cypcb_world::components::zone::{PourPriority, Zone};
 use cypcb_world::components::{
     BoardDimension, BoardOutline, BoardText, FootprintRef, Hatch, LcscPart, NetConnections, RefDes,
     Rotation, Side, StitchPitch, Value,
@@ -236,11 +236,12 @@ fn content(world: &mut BoardWorld) -> Content {
             Option<&StitchPitch>,
             Option<&Hatch>,
             Option<&cypcb_world::components::BendRadius>,
+            Option<&PourPriority>,
         )>();
         q.iter(ecs)
-            .map(|(z, s, h, r)| {
+            .map(|(z, s, h, r, p)| {
                 format!(
-                    "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}",
+                    "{:?}|{:?}|{}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
                     z.kind,
                     z.bounds,
                     z.layer_mask,
@@ -248,7 +249,8 @@ fn content(world: &mut BoardWorld) -> Content {
                     z.name,
                     s.map(|s| s.0),
                     h,
-                    r.map(|r| r.0)
+                    r.map(|r| r.0),
+                    p.map(|p| p.0)
                 )
             })
             .collect()
@@ -449,6 +451,10 @@ const TYPES: &[(&str, Carried)] = &[
         Carried::Written,
     ),
     ("cypcb_world::components::zone::Hatch", Carried::Written),
+    (
+        "cypcb_world::components::zone::PourPriority",
+        Carried::Written,
+    ),
     ("cypcb_world::components::zone::Stitched", Carried::Written),
     (
         "cypcb_world::components::zone::StitchPitch",

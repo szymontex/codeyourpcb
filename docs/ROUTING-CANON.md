@@ -503,7 +503,7 @@ crates/cypcb-drc/src/rules/pad_entry.rs` answers 31: 29 at `4ff318c`, 30 with th
 second is closed; the others stand.**
 
 First, nothing declares one. `git ls-files ':(glob)examples/*.cypcb' | wc -l`
-gives 33 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
+gives 34 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
 and that one is
 `examples/teardrops.cypcb`, the file that exists to document the property. A
 rule reading `world.teardrops()` would find it unset on 32 boards out of 33.
@@ -1080,7 +1080,7 @@ four-layer rule onto a two-layer board:
 - The reference is not a plane but a pour, and the pour is cut by the traces
   routed on that same layer. Coverage has to be measured against the filled
   geometry - the pieces and spokes `fill_zone` returns
-  (`crates/cypcb-world/src/copper.rs:380`) - and never against the zone's
+  (`crates/cypcb-world/src/copper.rs:478`) - and never against the zone's
   declared rectangle, which covers copper that is not there.
 - Every trace on the opposite layer is itself a gap in the reference of the
   trace above it. A two-layer board with any routing on the reference layer
