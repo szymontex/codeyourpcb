@@ -722,8 +722,8 @@ pub fn copper_on_layer(
         if trace.layer != layer || same_net(trace.net_id, pour_net) {
             continue;
         }
-        let half = trace.width.0 / 2;
-        for segment in &trace.segments {
+        for (segment, width) in trace.strokes() {
+            let half = width.0 / 2;
             boxes.push(Rect {
                 min: Point::new(
                     Nm(segment.start.x.0.min(segment.end.x.0) - half),

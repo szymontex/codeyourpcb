@@ -20,6 +20,7 @@ import { LAYER_COLORS, getPadColor, getTraceColor, getThemeColors, netColor, bri
 import { formatDimension } from './units';
 import { netLabelSpots } from './net-labels';
 import { getPreference } from './settings';
+import { byWidth } from './trace-width';
 
 export interface RenderState {
   snapshot: BoardSnapshot | null;
@@ -181,7 +182,9 @@ export function render(ctx: CanvasRenderingContext2D, state: RenderState): void 
         // A trace in the set draws as selected whether or not it is the one
         // the click landed on.
         const marked = selectedSet?.has(trace.id) ? trace.id : selectedTraceId;
-        drawTrace(ctx, viewport, trace, layers, colorByNet, marked, hoveredTraceId, highlightedNet);
+        for (const piece of byWidth(trace)) {
+          drawTrace(ctx, viewport, piece, layers, colorByNet, marked, hoveredTraceId, highlightedNet);
+        }
       }
     }
     ctx.restore();
@@ -818,7 +821,7 @@ function drawTraceNetLabels(
   ctx.textAlign = 'center';
   ctx.textBaseline = 'middle';
 
-  for (const trace of traces) {
+  for (const trace of traces.flatMap(byWidth)) {
     if (!trace.net_name || trace.segments.length === 0) continue;
     if (getTraceColor(trace.layer, layers) === null) continue;
 

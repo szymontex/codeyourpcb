@@ -727,8 +727,8 @@ impl PcbEngine {
             let trace_opt: Option<&TraceComp> = self.world.get::<TraceComp>(entity);
             if let Some(trace) = trace_opt {
                 // Check point-to-segment distance for each segment
-                let half_width = trace.width.0 / 2;
-                for seg in &trace.segments {
+                for (seg, width) in trace.strokes() {
+                    let half_width = width.0 / 2;
                     let dist = point_to_segment_distance(query_point, seg.start, seg.end);
                     // If within the copper width, it's a hit
                     if dist <= half_width + tolerance_nm && dist < best_dist {
@@ -2126,6 +2126,7 @@ impl PcbEngine {
                     start_y: seg.start.y.0 as f64,
                     end_x: seg.end.x.0 as f64,
                     end_y: seg.end.y.0 as f64,
+                    width: seg.width.map(|width| width.0 as f64),
                 })
                 .collect();
 

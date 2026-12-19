@@ -18,7 +18,7 @@ use cypcb_world::in_build_order;
 use std::collections::HashMap;
 
 use cypcb_core::{Nm, Point};
-use cypcb_world::components::trace::Trace;
+use cypcb_world::components::trace::{Trace, TraceNeck};
 use cypcb_world::components::NetId;
 use cypcb_world::BoardWorld;
 
@@ -86,19 +86,29 @@ impl DrcRule for MinTraceWidthRule {
                 .collect()
         };
 
+        // A declared neck is thin on purpose, and `NeckDownRule` holds it to
+        // the fab. Any other width a segment runs at is one to check: a KiCad
+        // net has a width per segment, and only the first was looked at.
+        let net_neck = super::net_necks(world);
         let ecs = world.ecs_mut();
 
-        in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
+        in_build_order::<(bevy_ecs::entity::Entity, &Trace, Option<&TraceNeck>)>(ecs)
             .into_iter()
-            .filter_map(|(entity, trace)| {
+            .filter_map(|(entity, trace, own)| {
                 // Copper on no net states no width of its own.
                 let required = trace
                     .net_id
                     .and_then(|net| net_width.get(&net.id()))
                     .copied()
                     .map_or(min_width, |stated| min_width.max(stated));
-                (trace.width < required).then(|| {
-                    DrcViolation::trace_width(entity, trace.width, required, trace_midpoint(trace))
+                let neck = super::neck_width(trace, own, &net_neck);
+                let (width, at) = trace
+                    .widths(neck)
+                    .into_iter()
+                    .min_by_key(|(width, _)| *width)?;
+                (width < required).then(|| {
+                    let at = at.unwrap_or_else(|| trace_midpoint(trace));
+                    DrcViolation::trace_width(entity, width, required, at)
                 })
             })
             .collect()

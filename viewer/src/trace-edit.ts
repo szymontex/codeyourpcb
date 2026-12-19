@@ -4,6 +4,7 @@
 
 import type { BoardSnapshot, TraceInfo, TraceSegmentInfo } from './types';
 import { pointToSegmentDistance } from './geometry';
+import { segmentWidth } from './trace-width';
 import {
   type Vec2, Dir45,
   dirFromSeg, isDiagonal, buildInitialTrace,
@@ -29,7 +30,6 @@ export function hitTestTraceSegment(
   let bestDist = Infinity;
   let bestHit: TraceSegmentHit | null = null;
   for (const trace of snapshot.traces) {
-    const hw = Number(trace.width) / 2;
     const verts = traceVertices(trace);
     const cornerR = Math.max(Number(trace.width), toleranceNm);
     for (let vi = 0; vi < verts.length; vi++) {
@@ -41,6 +41,7 @@ export function hitTestTraceSegment(
     }
     for (let i = 0; i < trace.segments.length; i++) {
       const seg = trace.segments[i];
+      const hw = Number(segmentWidth(trace, seg)) / 2;
       const d = pointToSegmentDistance(worldX, worldY, Number(seg.start_x), Number(seg.start_y), Number(seg.end_x), Number(seg.end_y));
       if (d <= toleranceNm + hw && d < bestDist) {
         const sd = Math.hypot(worldX - Number(seg.start_x), worldY - Number(seg.start_y));

@@ -19,6 +19,7 @@ import {
 } from './direction45';
 import { dodgeObstacles } from './dodge';
 import { layerMaskBit as layerBit } from './layers';
+import { segmentWidth } from './trace-width';
 
 /**
  * The copper bits of a pad's layer mask, matching `Layer::to_copper_mask` in
@@ -1070,9 +1071,8 @@ export function checkRouteObstacles(
       // The other half of the same blindness: copper on a different layer.
       if (routingLayer && trace.layer !== routingLayer) continue;
 
-      const traceHW = Number(trace.width) / 2;
-
       for (const seg of trace.segments) {
+        const traceHW = Number(segmentWidth(trace, seg)) / 2;
         const sx0 = Number(seg.start_x), sy0 = Number(seg.start_y);
         const sx1 = Number(seg.end_x), sy1 = Number(seg.end_y);
 

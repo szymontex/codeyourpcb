@@ -679,12 +679,12 @@ impl RoutingGrid {
                 if (layer_idx as u8) >= self.layer_count {
                     continue;
                 }
-                let half_width_nm = trace.width.raw() / 2;
-                let half_width_cells =
-                    ((half_width_nm + self.resolution - 1) / self.resolution) as u32;
-                let radius_cells = half_width_cells + clearance_cells;
+                for (seg, width) in trace.strokes() {
+                    let half_width_nm = width.raw() / 2;
+                    let half_width_cells =
+                        ((half_width_nm + self.resolution - 1) / self.resolution) as u32;
+                    let radius_cells = half_width_cells + clearance_cells;
 
-                for seg in &trace.segments {
                     // Rasterize the segment by stepping along it
                     self.rasterize_segment(
                         seg.start.x.raw(),

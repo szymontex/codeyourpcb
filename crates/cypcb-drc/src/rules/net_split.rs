@@ -36,8 +36,8 @@ use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
 
 use super::clearance::{
-    aabb_distance, component_pads, copper_distance, segment_distance, trace_to_copper_distance,
-    Copper, Polygon, TraceData,
+    aabb_distance, component_pads, copper_distance, segment_distance, segment_to_copper_distance,
+    Copper, Polygon,
 };
 use super::unrouted_pin::{pad_centre, pad_is_reached, pours_of};
 use super::DrcRule;
@@ -245,9 +245,9 @@ pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
         if layer_mask == 0 || !by_net.contains_key(&net.id()) {
             continue;
         }
-        let half_width = trace.width.0 / 2;
         let features = by_net.entry(net.id()).or_default();
-        for segment in &trace.segments {
+        for (segment, width) in trace.strokes() {
+            let half_width = width.0 / 2;
             let a = [segment.start.x.0, segment.start.y.0];
             let b = [segment.end.x.0, segment.end.y.0];
             let bounds = AABB::from_corners(
@@ -541,11 +541,7 @@ fn touches(one: &Feature, other: &Feature) -> bool {
 }
 
 fn segment_touches(a: [i64; 2], b: [i64; 2], half_width: i64, copper: &Copper) -> bool {
-    let trace = TraceData {
-        half_width,
-        segments: vec![(a, b)],
-    };
-    trace_to_copper_distance(&trace, copper).1 <= half_width
+    segment_to_copper_distance(a, b, copper).1 <= half_width
 }
 
 #[cfg(test)]

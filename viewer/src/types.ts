@@ -248,6 +248,8 @@ export interface TraceSegmentInfo {
   start_y: number;
   end_x: number;
   end_y: number;
+  /** The width this segment runs at, when it is not the trace's */
+  width?: number;
 }
 
 /**

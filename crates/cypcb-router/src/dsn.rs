@@ -492,23 +492,57 @@ fn write_network(world: &mut BoardWorld, output: &mut impl Write) -> Result<(), 
     Ok(())
 }
 
+/// A trace as the wires the format can state: one run of one width each.
+///
+/// A `(path ...)` has one width and is drawn through every point in it, so a
+/// trace that branches or changes width is more than one.
+fn wires_of(
+    trace: &cypcb_world::components::trace::Trace,
+) -> Vec<cypcb_world::components::trace::Trace> {
+    let mut wires: Vec<cypcb_world::components::trace::Trace> = Vec::new();
+    for (segment, width) in trace.strokes() {
+        let goes_on = wires.last().is_some_and(|wire| {
+            wire.width == width
+                && wire
+                    .segments
+                    .last()
+                    .is_some_and(|last| last.end == segment.start)
+        });
+        if !goes_on {
+            wires.push(cypcb_world::components::trace::Trace {
+                width,
+                segments: Vec::new(),
+                ..trace.clone()
+            });
+        }
+        if let Some(wire) = wires.last_mut() {
+            wire.segments
+                .push(cypcb_world::components::trace::TraceSegment::new(
+                    segment.start,
+                    segment.end,
+                ));
+        }
+    }
+    wires
+}
+
 /// Write the wiring section (locked traces).
 fn write_wiring(world: &mut BoardWorld, output: &mut impl Write) -> Result<(), DsnExportError> {
     writeln!(output, "  (wiring")?;
 
     // Collect locked traces first to avoid borrow issues
     let locked_traces: Vec<_> = {
-        let ecs = world.ecs_mut();
-        let mut query = ecs.query::<&cypcb_world::components::trace::Trace>();
-        query
-            .iter(ecs)
+        // In the order the board was built: a query's own order changes when
+        // an entity is removed, and the file changed with it.
+        cypcb_world::in_build_order::<&cypcb_world::components::trace::Trace>(world.ecs_mut())
+            .into_iter()
             .filter(|t| t.locked && !t.segments.is_empty())
             .cloned()
             .collect()
     };
 
     // Now process the collected traces
-    for trace in locked_traces {
+    for trace in locked_traces.iter().flat_map(wires_of) {
         // Copper on no net is a fixed wire with no `(net ...)`: an obstacle
         // to every net.
         let net_name = trace.net_id.and_then(|net| world.net_name(net));

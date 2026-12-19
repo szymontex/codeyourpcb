@@ -18,11 +18,9 @@
 //! That needs a current and a temperature rise this model does not carry.
 
 use cypcb_world::in_build_order;
-use std::collections::HashMap;
 
 use cypcb_core::{Nm, Point};
 use cypcb_world::components::trace::{Trace, TraceNeck};
-use cypcb_world::components::NetId;
 use cypcb_world::BoardWorld;
 
 use crate::presets::DesignRules;
@@ -51,12 +49,7 @@ impl DrcRule for NeckDownRule {
         // A trace that states its own neck keeps it. Two statements about one
         // trace is the design contradicting itself, and the trace is the more
         // specific of the two places to have said it.
-        let net_neck: HashMap<u32, TraceNeck> = {
-            let ids: Vec<u32> = world.nets().map(|(net, _name)| net.id()).collect();
-            ids.into_iter()
-                .filter_map(|id| Some((id, world.net_constraints(NetId::new(id))?.neck?)))
-                .collect()
-        };
+        let net_neck = super::net_necks(world);
 
         let necked: Vec<Measured> = {
             let ecs = world.ecs_mut();

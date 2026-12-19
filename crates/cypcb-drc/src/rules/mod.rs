@@ -476,6 +476,26 @@ pub(crate) fn holes_of(world: &mut BoardWorld) -> Vec<Hole> {
     holes
 }
 
+/// The neck each net states for its copper, by net id.
+pub(crate) fn net_necks(
+    world: &cypcb_world::BoardWorld,
+) -> std::collections::HashMap<u32, cypcb_world::components::trace::TraceNeck> {
+    world
+        .nets()
+        .filter_map(|(net, _)| Some((net.id(), world.net_constraints(net)?.neck?)))
+        .collect()
+}
+
+/// How wide a trace's declared neck is. What the trace says wins over its net.
+pub(crate) fn neck_width(
+    trace: &cypcb_world::components::trace::Trace,
+    own: Option<&cypcb_world::components::trace::TraceNeck>,
+    net_necks: &std::collections::HashMap<u32, cypcb_world::components::trace::TraceNeck>,
+) -> Option<cypcb_core::Nm> {
+    own.or_else(|| net_necks.get(&trace.net_id?.id()))
+        .map(|neck| neck.width)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -567,6 +567,68 @@ impl Trace {
             .unwrap_or(self.width)
     }
 
+    /// Every segment with the width it runs at.
+    ///
+    /// The one way to walk a trace as copper. `trace.width` beside
+    /// `trace.segments` is the width of the segments that state none, and a
+    /// loop that uses it for all of them draws a neck at full width and a
+    /// KiCad net, whose segments each carry their own, at the width of
+    /// whichever came first.
+    ///
+    /// # Example
+    ///
+    /// ```
+    /// use cypcb_world::components::trace::{Trace, TraceSegment};
+    /// use cypcb_world::NetId;
+    /// use cypcb_core::{Nm, Point};
+    ///
+    /// let mut trace = Trace::new(NetId::new(0));
+    /// trace.width = Nm::from_mm(1.0);
+    /// trace.segments.push(TraceSegment::new(
+    ///     Point::from_mm(0.0, 0.0),
+    ///     Point::from_mm(10.0, 0.0),
+    /// ));
+    /// trace.segments.push(TraceSegment::new_with_width(
+    ///     Point::from_mm(10.0, 0.0),
+    ///     Point::from_mm(14.0, 0.0),
+    ///     Nm::from_mm(0.2),
+    /// ));
+    /// let widths: Vec<Nm> = trace.strokes().map(|(_, width)| width).collect();
+    /// assert_eq!(widths, [Nm::from_mm(1.0), Nm::from_mm(0.2)]);
+    /// ```
+    pub fn strokes(&self) -> impl Iterator<Item = (&TraceSegment, Nm)> {
+        self.segments
+            .iter()
+            .map(|segment| (segment, segment.width.unwrap_or(self.width)))
+    }
+
+    /// The widths this trace runs at, without a declared neck, each with the
+    /// middle of the first segment that runs at it.
+    ///
+    /// A neck is copper that is thin on purpose and has a rule of its own. Any
+    /// other width is one the copper has to answer for. A trace of one width
+    /// comes with no point, because there the place to look is the trace.
+    pub fn widths(&self, neck: Option<Nm>) -> Vec<(Nm, Option<Point>)> {
+        let mut found: Vec<(Nm, Option<Point>)> = Vec::new();
+        for (segment, width) in self.strokes() {
+            let declared = segment.width.is_some() && segment.width == neck;
+            if !declared && !found.iter().any(|(seen, _)| *seen == width) {
+                let middle = Point::new(
+                    Nm((segment.start.x.0 + segment.end.x.0) / 2),
+                    Nm((segment.start.y.0 + segment.end.y.0) / 2),
+                );
+                found.push((width, Some(middle)));
+            }
+        }
+        if let [(_, at)] = found.as_mut_slice() {
+            *at = None;
+        }
+        if found.is_empty() {
+            found.push((self.width, None));
+        }
+        found
+    }
+
     /// How far this trace runs narrower than its own width.
     ///
     /// This is the number `neck 0.8mm for 4mm` is a claim about, and until

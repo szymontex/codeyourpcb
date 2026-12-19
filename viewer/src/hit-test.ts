@@ -4,6 +4,7 @@
  */
 
 import type { BoardSnapshot, TraceInfo } from './types';
+import { segmentWidth } from './trace-width';
 import type { Viewport } from './viewport';
 import { screenToWorld } from './viewport';
 import { pointToSegmentDistance } from './geometry';
@@ -56,11 +57,10 @@ export function hitTestTrace(
     // happened to list first.
     const onActive = layers ? trace.layer === layers.activeLayer : false;
 
-    // Total tolerance = pixel tolerance in nm + half the trace copper width
-    const hitRadius = toleranceNm + trace.width / 2;
-
+    // Total tolerance = pixel tolerance in nm + half the segment's copper width
     for (let i = 0; i < trace.segments.length; i++) {
       const seg = trace.segments[i];
+      const hitRadius = toleranceNm + segmentWidth(trace, seg) / 2;
       const dist = pointToSegmentDistance(
         worldX, worldY,
         seg.start_x, seg.start_y,
