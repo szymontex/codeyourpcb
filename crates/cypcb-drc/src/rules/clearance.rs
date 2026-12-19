@@ -74,6 +74,26 @@ impl DrcRule for ClearanceRule {
                 .collect()
         };
 
+        // Traces and vias on no net. Two of them that touch join nothing to
+        // anything: a short wants two nets, and copper that does reach a net is
+        // reported against that net's own. KiCad's checker passes such a pair
+        // too, and does not pass a pad on no net, whose pin is a thing of its
+        // own (`drc_test_provider_copper_clearance.cpp`).
+        let drawn_on_no_net: HashSet<u32> = {
+            let ecs = world.ecs_mut();
+            let traces = in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
+                .into_iter()
+                .filter(|(_, trace)| trace.net_id.is_none())
+                .map(|(e, _)| e.index())
+                .collect::<Vec<_>>();
+            in_build_order::<(bevy_ecs::entity::Entity, &Via)>(ecs)
+                .into_iter()
+                .filter(|(_, via)| via.net_id.is_none())
+                .map(|(e, _)| e.index())
+                .chain(traces)
+                .collect()
+        };
+
         // What each net's own block asks for. A design that writes
         // `net HV [clearance 0.5mm]` has stated a rule; the fab preset is a
         // floor, not the answer, and a checker that quietly applies the floor
@@ -254,7 +274,9 @@ impl DrcRule for ClearanceRule {
                     },
                 };
 
-                if same_net {
+                let both_on_no_net =
+                    drawn_on_no_net.contains(&a_idx) && drawn_on_no_net.contains(&b_idx);
+                if same_net || both_on_no_net {
                     continue;
                 }
 
