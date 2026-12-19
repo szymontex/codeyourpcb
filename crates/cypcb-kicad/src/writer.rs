@@ -145,13 +145,7 @@ pub fn append_routing_declaring(
         let (x, y) = to_file(via.position.x.raw(), via.position.y.raw());
         out.push_str(&format!(
             "  (via (at {x} {y}) (size {}) (drill {}) (layers \"{}\" \"{}\") (net {number}))\n",
-            // A `ViaPlacement` carries a drill and no outer copper. The
-            // project already has one answer for that - `cypcb-router`
-            // turns a placement into a `Via` with `drill * 2` under the
-            // comment "Default annular ring" - and inventing a second one
-            // here would mean the file and the model disagree about the
-            // same via.
-            mm(via.drill.raw() * 2),
+            mm(via.outer_diameter.raw()),
             mm(via.drill.raw()),
             layer_name(via.start_layer)?,
             layer_name(via.end_layer)?,

@@ -335,7 +335,7 @@ pub fn not_yet_laid(
 }
 
 /// The copper layers a via has a ring on.
-fn copper_of(placed: &ViaPlacement) -> u32 {
+pub(crate) fn copper_of(placed: &ViaPlacement) -> u32 {
     let mut via = Via::new(placed.position, placed.net_id);
     via.start_layer = placed.start_layer;
     via.end_layer = placed.end_layer;

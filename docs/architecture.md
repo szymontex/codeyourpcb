@@ -237,8 +237,12 @@ and the one this project has spent the most measurement on.
 **Key Exports**:
 - `route_board` - the entry point the CLI and the viewer both use: pick a
   strategy, route, then run the repair pass if one is configured
-- `PathFinderStrategy` - negotiated congestion with rip-up and reroute, the
-  default and the better of the two on every benchmark board
+- `LegalStrategy` (`legal.rs`) - lays no copper nearer another net than the
+  rules allow and leaves open what does not fit. It is what one run uses
+  (`AutorouteConfig::one_run`: `route --fast`, `score`, the viewer's
+  `auto_route`) and the variant `Keeps Clear`
+- `PathFinderStrategy` - negotiated congestion with rip-up and reroute, behind
+  every other variant but the A* ones
 - `ImprovedAStarStrategy` - the other strategy, kept because a second opinion
   scores differently and the variant machinery can pick it
 - `variant::generate_variants` - route several ways, score each, keep the best

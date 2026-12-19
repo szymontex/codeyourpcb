@@ -98,27 +98,16 @@ pub struct RouteCommand {
     #[arg(long)]
     pub variants: bool,
 
-    /// Route once, with the default settings, instead of keeping the best of
-    /// several.
+    /// Route once, keeping clear, instead of keeping the best of several.
     ///
-    /// Eight routing settings have been measured on this project's benchmark
-    /// boards and none is best everywhere, so the router asks the board rather
-    /// than guessing - at roughly eight times the wall clock. On
-    /// `examples/blink.cypcb` that is 0.06s against 0.9s, and 9 violations
-    /// with 6 shorts against 5 with 3.
+    /// The one run is the variant that lays no copper nearer another net than
+    /// the rules allow, and says what it left open. Measured on 2026-12-19, one
+    /// run against all nineteen: 7s against 51s on `qfp_fanout`, 6s against 79s
+    /// on `stm32_breakout`, 28s against 394s on `multi_ic` - with no short and
+    /// no pin open either way, because the search chose the same variant.
     ///
-    /// What it costs is worth stating. Re-measured on `multi_ic` on
-    /// 2026-08-08, release build: one default run gives **291 DRC violations
-    /// with 187 shorts** in 5.88s, best-of-eight gives **165 with 86** in
-    /// 86.03s, and `PathFinder Default` ranks **sixth of the eight** on that
-    /// board. This flag buys wall clock with copper - roughly twice the shorts
-    /// there. Use it when the wait matters more than the board.
-    ///
-    /// An earlier note here said the default came fourth on every benchmark
-    /// board and quoted `multi_ic` at 248/106 against 317/166. Those numbers
-    /// predate the fixture repairs - the comma that put two parts 50mm off the
-    /// board, and the header that ran past its edge - so they describe a board
-    /// that no longer exists.
+    /// The search is for the board where that run leaves a connection open and
+    /// another variant closes it.
     #[arg(long)]
     pub fast: bool,
 
@@ -613,7 +602,7 @@ impl RouteCommand {
         // carry how it was routed - so the name is dropped here rather than
         // threaded through the writer.
         let result = if self.fast {
-            route_board(&mut world, &library, &rules, &AutorouteConfig::default())
+            route_board(&mut world, &library, &rules, &AutorouteConfig::one_run())
         } else {
             self.route_variants(&mut world, &library, &rules)?.0
         };
@@ -794,13 +783,13 @@ impl RouteCommand {
         // What produced this board, in the words the file will carry. A routed
         // design used to say only that it came from `cypcb route --in-house` -
         // a flag that stopped being needed when the built-in router became the
-        // default - and never which of the thirteen candidates won, so the
+        // default - and never which of the candidates won, so the
         // board could not be reproduced from the file it produced.
         let (result, how) = if self.fast {
             eprintln!("Routing with the built-in autorouter...");
             (
-                route_board(&mut world, &library, &rules, &AutorouteConfig::default()),
-                "the default settings, once (`--fast`)".to_string(),
+                route_board(&mut world, &library, &rules, &AutorouteConfig::one_run()),
+                "`Keeps Clear`, once (`--fast`)".to_string(),
             )
         } else {
             self.route_variants(&mut world, &library, &rules)?

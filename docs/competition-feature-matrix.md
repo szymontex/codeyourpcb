@@ -84,12 +84,30 @@ CodeYourPCB occupies a unique niche: **the only code-first, standalone, browser-
 
 | Feature | CodeYourPCB | atopile | diodeinc/pcb | KiCad | Altium | Allegro | OrCAD | EAGLE | EasyEDA | Flux.ai |
 |---------|:-----------:|:-------:|:------------:|:-----:|:------:|:-------:|:-----:|:-----:|:-------:|:-------:|
-| Built-in autorouter | ✅ In-house A* (FreeRouting optional) | ❌ | ❌ | 🔶 External only | ✅ ActiveRoute | ✅ | ❌ Standard | ✅ | ✅ | ✅ AI auto-layout |
+| Built-in autorouter | ✅ In-house, lays no short (FreeRouting optional) | ❌ | ❌ | 🔶 External only | ✅ ActiveRoute | ✅ | ❌ Standard | ✅ | ✅ | ✅ AI auto-layout |
 | Grid-based pathfinding | ✅ A* with cost model | N/A | N/A | N/A | ✅ | ✅ | N/A | ✅ | ✅ | ✅ ML-based |
 | Signal class awareness | ✅ | N/A | N/A | ✅ Net classes | ✅ Net classes | ✅ ECSets | ✅ | 🔶 | 🔶 | ✅ |
 | Post-route optimization | ✅ Via minimization | N/A | N/A | ❌ | ✅ | ✅ | ❌ | 🔶 | 🔶 | ✅ |
 
 **Parity assessment:** 🚀 Our integrated autorouter is a significant advantage over atopile and diodeinc/pcb (both require manual routing in KiCad). We're competitive with mid-range tools but lack the sophistication of Altium/Allegro constraint-driven routing.
+
+### Measured against Cherry Blossom
+
+[Cherry Blossom](https://www.trycherryblossom.tech) is a browser PCB tool with a
+router of its own (TypeScript, AGPL-3.0). Both routers were given the same four
+KiCad boards with their copper taken off, on the same machine, and both results
+were judged by `cypcb check` on 2026-12-19. Neither laid a short on any of them.
+
+| board | open, `route --fast` | seconds | open, Cherry Blossom | seconds |
+|---|:---:|:---:|:---:|:---:|
+| stm32_breakout | 0 | 6 | 6 | 52 |
+| qfp_fanout | 0 | 7 | 14 | 58 |
+| mcu_board | 0 | 1 | 0 | 17 |
+| multi_ic | 0 | 28 | 10 | 47 |
+
+`multi_ic` is not like for like: it was routed to 0.1 mm rules here and to
+0.127 mm there. The router here is of our own design and shares no code with
+theirs.
 
 ---
 

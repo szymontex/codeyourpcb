@@ -401,7 +401,9 @@ impl PathFinderStrategy {
 
 /// The traces and vias the board carried before it was routed, as the router
 /// writes its own. Copper on no net gets a number no net has.
-fn copper_of_the_board(world: &mut BoardWorld) -> (Vec<RouteSegment>, Vec<ViaPlacement>) {
+pub(crate) fn copper_of_the_board(
+    world: &mut BoardWorld,
+) -> (Vec<RouteSegment>, Vec<ViaPlacement>) {
     use cypcb_world::components::trace::{Trace, Via};
     let ecs = world.ecs_mut();
     let segments = ecs

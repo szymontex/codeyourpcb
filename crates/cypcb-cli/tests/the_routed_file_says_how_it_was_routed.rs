@@ -87,9 +87,9 @@ fn a_best_of_run_names_the_variant_it_kept() {
 }
 
 #[test]
-fn a_fast_run_says_it_took_the_default_settings() {
-    // The other branch. It routes once and keeps that, so naming a variant
-    // would be a claim about a ranking that never happened.
+fn a_fast_run_says_it_ran_once_and_with_what() {
+    // The other branch. It routes once and keeps that, and says so beside the
+    // name: "best of" would be a claim about a ranking that never happened.
     let board = scratch("fast");
     let (_, written) = route(&board, &["--fast"]);
 
@@ -98,7 +98,7 @@ fn a_fast_run_says_it_took_the_default_settings() {
         .find(|line| line.contains("produced by"))
         .expect("the file says how it was routed");
     assert!(header.contains("--fast"), "{header}");
-    assert!(header.contains("default settings"), "{header}");
+    assert!(header.contains("`Keeps Clear`, once"), "{header}");
     assert!(
         !header.contains("best of"),
         "nothing was ranked, so nothing was best of anything: {header}"

@@ -57,6 +57,10 @@ pub enum StrategyKind {
     /// Improved A* with congestion-aware cost, better net ordering,
     /// and multi-victim rip-up (3 victims per failed connection).
     ImprovedAStar,
+
+    /// One connection at a time, and no copper nearer another net's than the
+    /// rules allow: what does not fit stays open.
+    Legal,
 }
 
 impl std::fmt::Display for StrategyKind {
@@ -64,6 +68,7 @@ impl std::fmt::Display for StrategyKind {
         match self {
             StrategyKind::PathFinder => write!(f, "pathfinder"),
             StrategyKind::ImprovedAStar => write!(f, "improved-astar"),
+            StrategyKind::Legal => write!(f, "legal"),
         }
     }
 }
@@ -81,6 +86,7 @@ mod tests {
     fn strategy_kind_display() {
         assert_eq!(format!("{}", StrategyKind::PathFinder), "pathfinder");
         assert_eq!(format!("{}", StrategyKind::ImprovedAStar), "improved-astar");
+        assert_eq!(format!("{}", StrategyKind::Legal), "legal");
     }
 
     #[test]

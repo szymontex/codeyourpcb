@@ -30,6 +30,7 @@ pub mod cost;
 pub mod debug_route;
 pub mod edge_guard;
 pub mod grid;
+pub mod legal;
 pub mod noise_band;
 pub mod orchestrator;
 pub mod pathfinder;
@@ -376,6 +377,18 @@ pub struct AutorouteConfig {
     pub repair_block_radii: Vec<u32>,
 }
 
+impl AutorouteConfig {
+    /// How a board is routed when it is routed once: `cypcb route --fast`, and
+    /// `cypcb score` on a board with no copper. [`Default`] is the starting
+    /// point the negotiated variants differ from, which is another question.
+    pub fn one_run() -> Self {
+        AutorouteConfig {
+            strategy: StrategyKind::Legal,
+            ..AutorouteConfig::default()
+        }
+    }
+}
+
 impl Default for AutorouteConfig {
     fn default() -> Self {
         Self {
@@ -547,6 +560,10 @@ pub(crate) fn route_board_unfinished(
             tracing::info!(strategy = %effective_config.strategy, "Dispatching to PathFinderStrategy");
             Box::new(pathfinder_v2::PathFinderStrategy)
         }
+        StrategyKind::Legal => {
+            tracing::info!(strategy = %effective_config.strategy, "Dispatching to LegalStrategy");
+            Box::new(legal::LegalStrategy)
+        }
     };
 
     let result = strategy.route(world, library, rules, &effective_config);
@@ -557,7 +574,7 @@ pub(crate) fn route_board_unfinished(
         StrategyKind::PathFinder => {
             repair::repair_routes(world, library, rules, &effective_config, result)
         }
-        StrategyKind::ImprovedAStar => result,
+        StrategyKind::ImprovedAStar | StrategyKind::Legal => result,
     };
 
     // A net pin whose pad the library does not hold was never in the net

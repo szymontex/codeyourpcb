@@ -32,7 +32,7 @@ export class PcbEngine {
      */
     add_trace_json(net_name: string, layer_str: string, width_nm: bigint, segments_json: string): number;
     /**
-     * Run the built-in A* autorouter on the current board.
+     * Route the current board once, as `cypcb route --fast` does.
      *
      * Clears existing autorouted traces, routes all unrouted nets,
      * applies the results, and rebuilds the spatial index.

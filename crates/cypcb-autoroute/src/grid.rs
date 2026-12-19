@@ -1654,7 +1654,7 @@ pub fn index_to_layer(index: usize) -> Layer {
 /// For each step between two routing layers, the via a build drills for it:
 /// the shortest span holding both that [`drills_span`] allows, the upper one of
 /// two equals. A build that drills none of them gets the through hole.
-fn drilled_spans(
+pub(crate) fn drilled_spans(
     world: &BoardWorld,
     rules: &dyn RoutingRuleSet,
     layer_count: u8,

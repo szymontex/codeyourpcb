@@ -1490,7 +1490,7 @@ sentence. A board whose pads collide on the grid is a board
 fault; the grid is only how it is detected.
 
 **1. What the resolution is a function of.** One cell is one legal track
-position. `resolve_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:426`)
+position. `resolve_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:439`)
 takes the fab table for net 0 and returns `min_trace_width + min_clearance`,
 floored at 10 um. The comment records the measurement that settled it: a
 half-clearance grid let two nets sit in adjacent cells whose copper overlapped -
@@ -2811,6 +2811,12 @@ nothing, there are **7 sharp entries among 174 into a circular land**, at
 longer made on the copper `multi_ic` is laid with now, so all seven clip the
 rim and the case to read first is not on these boards. Measured 2026-10-31 by
 the same command.
+
+Since 2026-12-19, when the router began to drill a layer change as a hole the
+build makes, there are **5 sharp entries among 180 into a circular land**, at
+0.241, 0.156, 0.123, 0.116 and 0.06 of their chords. J3.6 and J4.2 are no longer
+made on the copper `multi_ic` is laid with now. Measured 2026-12-19 by the same
+command.
 
 **One statement about these entries is forced and must never be reported as
 evidence.** The distance from a pad centre to the line of a segment is at most

@@ -205,20 +205,20 @@ fn the_two_numbers_the_prose_states_are_what_the_commands_print() {
         &[
             "check".into(),
             "--preset".into(),
-            "pcbway".into(),
+            "oshpark_2layer".into(),
             routed.into(),
         ],
         &dir,
     );
     assert!(
         said.contains(&format!("{with_check} DRC violation(s)")),
-        "the README says {with_check} against pcbway:\n{said}"
+        "the README says {with_check} against oshpark_2layer:\n{said}"
     );
     let (_, said) = run(
         &[
             "score".into(),
             "--preset".into(),
-            "pcbway".into(),
+            "oshpark_2layer".into(),
             routed.into(),
         ],
         &dir,

@@ -150,7 +150,7 @@ impl ScoreCommand {
                  different board.",
                 cypcb_autoroute::variant::default_variant_configs().len()
             );
-            let config = AutorouteConfig::default();
+            let config = AutorouteConfig::one_run();
             let routing_result = route_board(&mut world, &library, &rules, &config);
             apply_routes(&mut world, &routing_result);
         } else {

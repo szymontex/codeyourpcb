@@ -234,14 +234,13 @@ cargo run -p cypcb-cli -- watch examples/blink.cypcb          # check again on e
 name prints the list. Without it they read the board's own `fab`, for its layer
 count; the `fab` section of `docs/SYNTAX.md` says which table that is. They use
 the same rules and agree on the same board:
-`examples/blink.routed.cypcb` is 2 violations to `check --preset pcbway` and 2
-to `score --preset pcbway`.
+`examples/blink.routed.cypcb` is 25 violations to `check --preset oshpark_2layer`
+and 25 to `score --preset oshpark_2layer`, a house it was not routed for.
 
 On an **unrouted** file they will not agree, and that is not a disagreement
 about the rules. `score` routes the board before measuring it, so it reports
 what its own routing came to - `examples/blink.cypcb` is 24 violations to
-`check` and 4 to `score`, because the second one laid copper first - three of
-those four are corners the router drew itself.
+`check` and 0 to `score`, because the second one laid copper first.
 
 `--preset` means two things, though, and the lists are not the same length.
 `check`, `route` and `score` take a **design-rule** preset - what a house can

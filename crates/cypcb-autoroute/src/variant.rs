@@ -458,8 +458,16 @@ pub fn default_variant_configs() -> Vec<VariantConfig> {
         variant.via_near_hole_penalty = price;
         configs.push(variant);
     }
+    configs.push(VariantConfig::tuned(
+        KEEPS_CLEAR,
+        StrategyKind::Legal,
+        AutorouteParams::default(),
+    ));
     configs
 }
+
+/// The variant that lays no copper nearer another net than the rules allow.
+pub const KEEPS_CLEAR: &str = "Keeps Clear";
 
 /// The default opening, so a variant that does not care about it says so once.
 fn cypcb_autoroute_default_margin() -> u16 {
@@ -593,6 +601,12 @@ fn repair_winner(
     config: &VariantConfig,
     winner: &VariantResult,
 ) -> Option<VariantResult> {
+    // Repair routes again with PathFinder, which would be another routing and
+    // not this one mended.
+    if config.strategy == StrategyKind::Legal {
+        return None;
+    }
+
     #[cfg(not(target_arch = "wasm32"))]
     let start = std::time::Instant::now();
 
@@ -894,6 +908,23 @@ mod tests {
                 .iter()
                 .any(|c| c.via_near_hole_penalty > 0.0 && c.name.ends_with("Near Holes")),
             "no variant keeps a via off the holes"
+        );
+    }
+
+    #[test]
+    fn the_router_that_keeps_clear_is_a_variant_and_the_one_run() {
+        let configs = default_variant_configs();
+        let keeps_clear: Vec<_> = configs
+            .iter()
+            .filter(|c| c.strategy == StrategyKind::Legal)
+            .collect();
+        assert_eq!(keeps_clear.len(), 1);
+        assert_eq!(keeps_clear[0].name, KEEPS_CLEAR);
+        assert_eq!(AutorouteConfig::one_run().strategy, StrategyKind::Legal);
+        // What the other variants are measured from has not moved.
+        assert_eq!(
+            AutorouteConfig::default().strategy,
+            StrategyKind::PathFinder
         );
     }
 
