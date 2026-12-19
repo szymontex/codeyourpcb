@@ -29,7 +29,9 @@ use cypcb_core::{Nm, Point, Rect};
 
 use crate::frame;
 use cypcb_router::types::{RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
-use cypcb_world::components::zone::{KeepoutKind, KeepoutKinds, PourPriority, Zone, ZoneOutline};
+use cypcb_world::components::zone::{
+    KeepoutKind, KeepoutKinds, PourFill, PourJoins, PourPriority, Zone, ZoneOutline,
+};
 use cypcb_world::components::{
     ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
     StackupSheet,
@@ -174,6 +176,11 @@ pub struct KicadPcbMetadata {
 
 /// Complete result of parsing a KiCad PCB file.
 pub struct KicadPcbParseResult {
+    /// How the file says each pour is filled. Beside the board and not on it:
+    /// the language has no words for these figures, so a board saved as a
+    /// design would lose them. `route` puts them on the pours, because the file
+    /// it writes is this one and KiCad fills its zones by them.
+    pub pour_fills: Vec<(cypcb_world::Entity, PourFill)>,
     /// Populated board world with components, nets, and board outline.
     pub world: BoardWorld,
     /// Footprint library with pad geometry for all footprints found.
@@ -663,6 +670,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
 
     // 8. Extract copper pours and rule areas
     let mut zone_refusals: Vec<String> = Vec::new();
+    let mut pour_fills = Vec::new();
     let mut zone_count = 0usize;
     let mut outlined_zone_count = 0usize;
     let mut teardrop_count = 0usize;
@@ -672,6 +680,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
             continue;
         }
         let priority = pour_priority(elem);
+        let fill = pour_fill(elem);
         match parse_zone(elem, &kicad_net_map, board_origin, layer_count)? {
             ZoneImport::Carried(zone, kinds) => {
                 let is_pour = zone.is_copper_pour();
@@ -681,6 +690,9 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
                 };
                 if let (true, Some(priority)) = (is_pour, priority) {
                     world.ecs_mut().entity_mut(entity).insert(priority);
+                }
+                if let (true, Some(fill)) = (is_pour, fill) {
+                    pour_fills.push((entity, fill));
                 }
                 zone_count += 1;
             }
@@ -694,6 +706,9 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
                 let entity = world.spawn_outlined_zone(zone, outline);
                 if let (true, Some(priority)) = (is_pour, priority) {
                     world.ecs_mut().entity_mut(entity).insert(priority);
+                }
+                if let (true, Some(fill)) = (is_pour, fill) {
+                    pour_fills.push((entity, fill));
                 }
                 if let Some(kinds) = kinds {
                     world.ecs_mut().entity_mut(entity).insert(kinds);
@@ -801,6 +816,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
     world.rebuild_spatial_index_from_library(&library);
 
     Ok(KicadPcbParseResult {
+        pour_fills,
         world,
         library,
         reference_routes,
@@ -2251,6 +2267,41 @@ fn pour_priority(elem: &Sexp) -> Option<PourPriority> {
         .find(|child| list_name(child).as_deref() == Some("priority"))?;
     let value = get_string(node.list().ok()?.get(1)?)?.parse().ok()?;
     (value != 0).then_some(PourPriority(value))
+}
+
+/// What a zone says of its own fill: `(connect_pads KIND (clearance C))`,
+/// `(min_thickness W)` and the `(thermal_gap G)` of its `(fill ...)`.
+///
+/// `None` when it states no clearance or no least width, and then the pour is
+/// filled by the figures of the house. A zone with no gap stated has no spokes
+/// to cross one.
+fn pour_fill(elem: &Sexp) -> Option<PourFill> {
+    let list = elem.list().ok()?;
+    let node = |of: &[Sexp], name: &str| -> Option<Vec<Sexp>> {
+        let found = of
+            .iter()
+            .find(|child| list_name(child).as_deref() == Some(name))?;
+        Some(found.list().ok()?.to_vec())
+    };
+    let length = |of: &[Sexp], name: &str| -> Option<Nm> {
+        let value: f64 = get_string(node(of, name)?.get(1)?)?.parse().ok()?;
+        Some(Nm::from_mm(value))
+    };
+    let pads = node(list, "connect_pads")?;
+    let joins = match pads.get(1).and_then(get_string).as_deref() {
+        Some("yes") => PourJoins::Solid,
+        Some("no") => PourJoins::Nothing,
+        Some("thru_hole_only") => PourJoins::SpokesToDrilled,
+        _ => PourJoins::Spokes,
+    };
+    Some(PourFill {
+        clearance: length(&pads, "clearance")?,
+        min_width: length(list, "min_thickness")?,
+        thermal_gap: node(list, "fill")
+            .and_then(|fill| length(&fill, "thermal_gap"))
+            .unwrap_or(Nm::ZERO),
+        joins,
+    })
 }
 
 /// A zone whose outline is not a rectangle.

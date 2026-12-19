@@ -127,19 +127,20 @@ with the widths and clearances `route --fast` uses. The judge is KiCad itself:
 | stm32_breakout | 98 | 0 | 10 |
 | multi_ic | 179 | 0 | 21 |
 | sonde xilinx | 48 | 0 | 1 |
-| pic_programmer | 86 | 2 | 3 |
-| multichannel_mixer | 177 | 3 | 10 |
-| StickHub | 133 | 24 | 21 |
+| pic_programmer | 86 | 0 | 3 |
+| multichannel_mixer | 177 | 0 | 10 |
+| StickHub | 133 | 10 | 21 |
+
+The first run left 29 open here, 26 of them on nets with a pour: the router took a
+pour for its outline. See "Pours" in `docs/routing.md`.
 
 `multi_ic` is not like for like: the vias laid here are smaller than the project
 file allowed Kelvin. Neither router laid a short between two nets.
 
 Where Kelvin is ahead:
 
-- **Pours.** It fills them again after it has routed. Here a track can cut a
-  pour, and the pins the pour fed are open once it is filled again: 26 of the
-  29 connections above are on a net with a pour. KiCad also finds 9 starved
-  thermal reliefs on these boards and 1 on Kelvin's.
+- **Thermal reliefs.** KiCad finds 9 starved ones on these boards and 1 on
+  Kelvin's.
 - **What a file says about clearance.** Three rows on `pic_programmer` are a
   footprint's own clearance of 0.25 mm, and one on `sonde xilinx` is a text on
   the copper layer. Neither is known here.

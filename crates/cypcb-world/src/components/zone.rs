@@ -192,6 +192,39 @@ pub struct BendRadius(pub cypcb_core::Nm);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PourPriority(pub u32);
 
+/// How a board file says one pour is to be filled.
+///
+/// A component beside the zone for the reason [`StitchPitch`] is one. A pour
+/// without it is filled by the figures of the house. The router asks it, to
+/// know where the copper of the pour is once the tracks are down. No language
+/// word states it yet, so nothing but `cypcb route` on a KiCad board puts it on
+/// a pour: that command writes the KiCad file back, where the figures stand.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PourFill {
+    /// What the pour keeps from copper of another net. Two nets that keep more
+    /// than this keep more here too.
+    pub clearance: cypcb_core::Nm,
+    /// Copper narrower than this is not poured.
+    pub min_width: cypcb_core::Nm,
+    /// The gap round a pad of its own net that spokes cross.
+    pub thermal_gap: cypcb_core::Nm,
+    /// How its own pads are joined to it.
+    pub joins: PourJoins,
+}
+
+/// How a pour is joined to the pads of its own net.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PourJoins {
+    /// By spokes across a gap.
+    Spokes,
+    /// Drilled pads by spokes, the others by solid copper.
+    SpokesToDrilled,
+    /// By solid copper.
+    Solid,
+    /// Not at all.
+    Nothing,
+}
+
 /// Fill this pour as a mesh rather than as a sheet.
 ///
 /// A component beside the zone for the reason [`StitchPitch`] is one: a pour

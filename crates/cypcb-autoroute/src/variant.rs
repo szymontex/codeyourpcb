@@ -19,6 +19,7 @@ use cypcb_rules::RoutingRuleSet;
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
 
+use crate::legal::open_round_the_pours;
 use crate::scoring::{score_board, RoutingScore, ScoreWeights};
 use crate::strategy::StrategyKind;
 use crate::{route_board_unfinished, AutorouteConfig, AutorouteParams};
@@ -807,15 +808,20 @@ fn search(
             "Variant scored"
         );
 
+        // Every variant is asked the same: most take a pour for its outline
+        // and do not know which pads their tracks cut off from it.
+        let unrouted = match routing_result.status {
+            RoutingStatus::Partial { unrouted_count } => unrouted_count,
+            _ => 0,
+        };
+        let cut_off = open_round_the_pours(world, library, rules).unwrap_or(0);
+
         results.push(VariantResult {
             name: config.name.clone(),
             score,
             routes,
             vias,
-            unrouted: match routing_result.status {
-                RoutingStatus::Partial { unrouted_count } => unrouted_count,
-                _ => 0,
-            },
+            unrouted: unrouted.max(cut_off),
             #[cfg(not(target_arch = "wasm32"))]
             elapsed_ms: variant_start.elapsed().as_millis() as u64,
             #[cfg(target_arch = "wasm32")]
@@ -887,6 +893,9 @@ fn search(
         if finished {
             best.score = score_board(world, design_rules, &weights);
         }
+        // Repair and the finish moved copper since the pours were asked.
+        let cut_off = open_round_the_pours(world, library, rules).unwrap_or(0);
+        best.unrouted = best.unrouted.max(cut_off);
     } else {
         tracing::warn!("No variants succeeded, world left with no routes");
     }

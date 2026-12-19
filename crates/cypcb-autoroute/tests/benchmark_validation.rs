@@ -980,13 +980,18 @@ fn benchmark_all_fixtures_drc() {
 /// What one run of the shipped router leaves on each fixture: violations in
 /// all, entries examined and entries too sharp. Measured on 2026-12-19. The
 /// violations may only fall and the entries only rise.
+///
+/// The entries are how many track ends the rule looked at, so that a rule that
+/// looks at nothing does not pass. `plane_board` had 61 when the router took its
+/// ground pour for an outline and joined the GND pads on top with 29 segments.
+/// They go down to the pour by a via now, with 9, and 57 ends are left.
 const KEEPS_CLEAR_CENSUS: [(&str, &str, u32, usize, usize); 6] = [
     ("led_blink.kicad_pcb", "led_blink", 0, 13, 0),
     ("stm32_breakout.kicad_pcb", "stm32_breakout", 25, 167, 1),
     ("multi_ic.kicad_pcb", "multi_ic", 36, 318, 0),
     ("shift_driver.kicad_pcb", "shift_driver", 0, 196, 0),
     ("qfp_fanout.kicad_pcb", "qfp_fanout", 2, 168, 1),
-    ("plane_board.kicad_pcb", "plane_board", 1, 61, 1),
+    ("plane_board.kicad_pcb", "plane_board", 1, 57, 0),
 ];
 
 /// The run `route --fast`, `score` and the viewer make: no copper on another

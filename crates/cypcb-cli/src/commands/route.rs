@@ -575,12 +575,24 @@ impl RouteCommand {
         let mut world = parsed.world;
         world.set_footprints(library.clone());
         world.rebuild_spatial_index_from_library(&library);
+        // The file that is written keeps its zones, and KiCad fills them by
+        // what they say and not by the figures of the house.
+        for (pour, fill) in &parsed.pour_fills {
+            world.ecs_mut().entity_mut(*pour).insert(*fill);
+        }
 
         // The copper the file carries stays as it is, and the router goes
         // round it. Read as the checker reads the written file
         // (`board_source::load_kicad`), so the board the router and repair
         // measure is the board the DRC line afterwards is about.
-        let file_copper_seen = parsed.reference_routes.is_some() && !self.ignore_board_copper;
+        // A pour is copper of the file too: one that holds every pad of its net
+        // leaves nothing to lay on a board with no track at all.
+        let poured = world
+            .all_zones()
+            .iter()
+            .any(|(_, zone, _)| zone.is_copper_pour() && zone.net.is_some());
+        let file_copper_seen =
+            (parsed.reference_routes.is_some() || poured) && !self.ignore_board_copper;
         if let (Some(routes), false) = (&parsed.reference_routes, self.ignore_board_copper) {
             cypcb_router::apply_routes_as(
                 &mut world,
@@ -637,7 +649,7 @@ impl RouteCommand {
             return Ok(());
         }
 
-        if result.routes.is_empty() {
+        if result.routes.is_empty() && result.vias.is_empty() {
             return Err(miette::miette!(
                 "The router produced nothing to write ({:?})",
                 result.status

@@ -31,12 +31,16 @@ use cypcb_world::{BoardWorld, Layer, NetId};
 
 use crate::edge_guard::EdgeGuard;
 use crate::grid::{drilled_spans, index_to_layer};
-use crate::orchestrator::extract_ratsnest;
+use crate::orchestrator::extract_every_pad;
 use crate::pathfinder_v2::copper_of_the_board;
 use crate::postprocess::{keeps_clear, Surroundings};
 use crate::strategy::RoutingStrategy;
 use crate::via_optimizer::BoardObstacles;
 use crate::AutorouteConfig;
+
+mod poured;
+
+use poured::Poured;
 
 /// Routes one connection at a time and never breaks a clearance.
 pub struct LegalStrategy;
@@ -54,6 +58,10 @@ const NODE_BUDGET: i64 = 16_000_000;
 const MEMORY_BUDGET: i128 = 2_000_000_000;
 /// The most cells one routing may look at.
 const WORK_BUDGET: u64 = 160_000_000;
+/// How often the pours are filled again and what they lost is joined, and the
+/// work after which that stops.
+const MENDS: usize = 6;
+const MEND_BUDGET: u64 = WORK_BUDGET + WORK_BUDGET / 2;
 /// The cost of one straight step, and of one diagonal one.
 const STRAIGHT: u32 = 10;
 const DIAGONAL: u32 = 14;
@@ -279,13 +287,20 @@ struct Net {
     clearance: i64,
     terminals: Vec<Terminal>,
     paths: Vec<Path>,
+    /// The pieces its pours are in, as [`Poured::refill`] found them last.
+    fills: Vec<u32>,
+    /// Which terminals stand in which of them.
+    joined: Vec<(usize, u32)>,
+    /// Pieces of its pours that copper of the file joins, a stitching via say.
+    bridged: Vec<(u32, u32)>,
 }
 
 impl Net {
-    /// The pieces the net is in: for each terminal and each path its piece,
-    /// and how many pieces hold a terminal.
-    fn pieces(&self) -> (Vec<usize>, usize) {
-        let mut parent: Vec<usize> = (0..self.terminals.len() + self.paths.len()).collect();
+    /// The pieces the net is in: for each terminal, each path and each piece
+    /// of its pours its piece, and how many pieces hold a terminal.
+    fn pieces(&self, poured: &Poured) -> (Vec<usize>, usize) {
+        let laid = self.terminals.len() + self.paths.len();
+        let mut parent: Vec<usize> = (0..laid + self.fills.len()).collect();
         fn root(parent: &mut [usize], mut at: usize) -> usize {
             while parent[at] != at {
                 parent[at] = parent[parent[at]];
@@ -306,6 +321,23 @@ impl Net {
                 // The lower index stays the root, so a piece with a terminal
                 // is named by one.
                 parent[a.max(b)] = a.min(b);
+                let Some(fill) = self.fill_at(poured, *node) else {
+                    continue;
+                };
+                let (a, b) = (root(&mut parent, index), root(&mut parent, laid + fill));
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+        let at = |fill: &u32| self.fills.binary_search(fill).ok().map(|f| laid + f);
+        let joined = self
+            .joined
+            .iter()
+            .map(|(terminal, f)| (Some(*terminal), at(f)));
+        let bridged = self.bridged.iter().map(|(f, g)| (at(f), at(g)));
+        for pair in joined.chain(bridged) {
+            if let (Some(a), Some(b)) = pair {
+                let (a, b) = (root(&mut parent, a), root(&mut parent, b));
+                parent[a.max(b)] = a.min(b);
             }
         }
         let piece: Vec<usize> = (0..parent.len()).map(|i| root(&mut parent, i)).collect();
@@ -315,8 +347,16 @@ impl Net {
         (piece, count)
     }
 
-    fn open(&self) -> usize {
-        self.pieces().1.saturating_sub(1)
+    /// Which piece of the net's own pours a cell is in.
+    fn fill_at(&self, poured: &Poured, node: u32) -> Option<usize> {
+        if self.fills.is_empty() {
+            return None;
+        }
+        self.fills.binary_search(&poured.piece_at(node)?).ok()
+    }
+
+    fn open(&self, poured: &Poured) -> usize {
+        self.pieces(poured).1.saturating_sub(1)
     }
 
     /// How many connections no routing can close.
@@ -348,6 +388,8 @@ struct Board {
     cells: Cells,
     tracks: Vec<Canvas>,
     vias: Vec<Canvas>,
+    /// Where the copper of the pours may be, one for each width and clearance.
+    fills: Vec<Canvas>,
     /// Cells too near a hole that was drilled before, whatever its net.
     no_hole: Vec<bool>,
     /// Holes drilled by this routing.
@@ -361,6 +403,8 @@ struct Board {
     search: u32,
     /// The search that made a cell a goal.
     goal: Vec<u32>,
+    /// The columns and rows the goals of this search are in.
+    goals: ([i32; 2], [i32; 2]),
     work: u64,
     via_cost: u32,
     /// Where the search had a way drill first and refused it a second hole for
@@ -402,7 +446,8 @@ impl Board {
             }
         };
         let (via_half, hole_reach, step) = (self.far.via_half, self.hole_reach(), cells.step);
-        let tracks = self.tracks.iter_mut().map(|canvas| (canvas, false));
+        let tracks = self.tracks.iter_mut().chain(self.fills.iter_mut());
+        let tracks = tracks.map(|canvas| (canvas, false));
         for (canvas, is_via) in tracks.chain(self.vias.iter_mut().map(|canvas| (canvas, true))) {
             let reach = |other: i64| {
                 let reach = canvas.half + other + canvas.clearance.max(clearance);
@@ -498,29 +543,7 @@ impl Board {
         let (plane, width) = (cells.plane(), cells.width);
         let search = self.search;
         // The box round the goals, for the estimate of what is left.
-        let (mut lo, mut hi) = ([i32::MAX; 2], [i32::MIN; 2]);
-        for node in (0..net.terminals.len()).flat_map(|t| &net.terminals[t].nodes) {
-            if self.goal[*node as usize] == search {
-                let cell = (*node as usize % plane) as i32;
-                let at = [cell % width, cell / width];
-                for axis in 0..2 {
-                    lo[axis] = lo[axis].min(at[axis]);
-                    hi[axis] = hi[axis].max(at[axis]);
-                }
-            }
-        }
-        for path in &net.paths {
-            for node in &path.nodes {
-                if self.goal[*node as usize] == search {
-                    let cell = (*node as usize % plane) as i32;
-                    let at = [cell % width, cell / width];
-                    for axis in 0..2 {
-                        lo[axis] = lo[axis].min(at[axis]);
-                        hi[axis] = hi[axis].max(at[axis]);
-                    }
-                }
-            }
-        }
+        let (lo, hi) = self.goals;
         if lo[0] > hi[0] {
             // No cell a track may end on is left at any of the other pads.
             return None;
@@ -746,6 +769,7 @@ struct Merit {
 struct Router {
     board: Board,
     nets: Vec<Net>,
+    poured: Poured,
 }
 
 impl Router {
@@ -761,7 +785,7 @@ impl Router {
                 + path.vias.len() as u64 * u64::from(self.board.via_cost)
         };
         Merit {
-            open: self.nets.iter().map(Net::open).sum(),
+            open: self.nets.iter().map(|n| n.open(&self.poured)).sum(),
             cost: self.nets.iter().flat_map(|n| &n.paths).map(cost).sum(),
         }
     }
@@ -785,7 +809,7 @@ impl Router {
 
     /// Take up the paths no pad is joined to.
     fn drop_loose(&mut self, net: usize) {
-        let (piece, _) = self.nets[net].pieces();
+        let (piece, _) = self.nets[net].pieces(&self.poured);
         let terminals = self.nets[net].terminals.len();
         for path in (0..self.nets[net].paths.len()).rev() {
             if piece[terminals + path] >= terminals {
@@ -814,17 +838,28 @@ impl Router {
     /// starts from, with the piece they are of: the one nearest another one,
     /// towards all the others.
     fn aim(&mut self, net: usize) -> Option<(usize, Vec<u32>)> {
-        let (piece, count) = self.nets[net].pieces();
+        let (piece, count) = self.nets[net].pieces(&self.poured);
         if count < 2 {
             return None;
         }
         let this = &self.nets[net];
+        // Of two terminals in two pieces one at least is outside the largest,
+        // which on a poured net holds nearly all of them.
+        let mut held = vec![0usize; this.terminals.len()];
+        for terminal in 0..this.terminals.len() {
+            held[piece[terminal]] += 1;
+        }
+        let largest = (0..held.len()).max_by_key(|p| held[*p]);
         let mut nearest: Option<(i64, usize)> = None;
-        for (a, from) in this.terminals.iter().enumerate() {
-            for (b, to) in this.terminals.iter().enumerate().skip(a + 1) {
-                if piece[a] == piece[b] || this.sealed[a] != this.sealed[b] {
+        for (one, from) in this.terminals.iter().enumerate() {
+            if Some(piece[one]) == largest {
+                continue;
+            }
+            for (other, to) in this.terminals.iter().enumerate() {
+                if piece[one] == piece[other] || this.sealed[one] != this.sealed[other] {
                     continue;
                 }
+                let b = one.max(other);
                 for p in &from.places {
                     for q in &to.places {
                         let apart = segment_distance(*p, *p, *q, *q);
@@ -835,36 +870,81 @@ impl Router {
             }
         }
         let (_, start) = nearest?;
-        self.board.search += 1;
-        let mut from = Vec::new();
+        let fills = this.fills.iter().map(|f| &self.poured.pieces[*f as usize]);
         let groups = this
             .terminals
             .iter()
             .map(|t| &t.nodes)
-            .chain(this.paths.iter().map(|p| &p.nodes));
+            .chain(this.paths.iter().map(|p| &p.nodes))
+            .chain(fills);
+        let (mut from, mut to) = (Vec::new(), Vec::new());
         for (index, nodes) in groups.enumerate() {
             if piece[index] == start {
-                from.extend_from_slice(nodes);
+                from.push(nodes);
             } else if piece[index] < this.terminals.len()
                 && this.sealed[piece[index]] == this.sealed[start]
             {
-                for node in nodes {
-                    self.board.goal[*node as usize] = self.board.search;
-                }
+                to.push(nodes);
             }
         }
+        // A way is the same from either end, and a search from a whole plane
+        // starts with every cell of it.
+        let size = |groups: &[&Vec<u32>]| groups.iter().map(|g| g.len()).sum::<usize>();
+        if !this.fills.is_empty() && size(&from) > size(&to) {
+            std::mem::swap(&mut from, &mut to);
+        }
+        let from: Vec<u32> = from.into_iter().flatten().copied().collect();
+        self.board.search += 1;
+        let (plane, width) = (self.board.cells.plane(), self.board.cells.width);
+        let (mut lo, mut hi) = ([i32::MAX; 2], [i32::MIN; 2]);
+        for node in to.into_iter().flatten() {
+            self.board.goal[*node as usize] = self.board.search;
+            let cell = (*node as usize % plane) as i32;
+            for (axis, at) in [cell % width, cell / width].into_iter().enumerate() {
+                lo[axis] = lo[axis].min(at);
+                hi[axis] = hi[axis].max(at);
+            }
+        }
+        self.board.goals = (lo, hi);
         Some((start, from))
     }
 
     /// Note that piece `start` of a net cannot reach the others of its group,
     /// whatever is taken up.
     fn seal(&mut self, net: usize, start: usize) {
-        let (piece, _) = self.nets[net].pieces();
+        let (piece, _) = self.nets[net].pieces(&self.poured);
         let sealed = &mut self.nets[net].sealed;
         let number = sealed.iter().max().map_or(1, |n| n + 1);
         for (sealed, piece) in sealed.iter_mut().zip(piece) {
             if piece == start {
                 *sealed = number;
+            }
+        }
+    }
+
+    fn open(&self, net: usize) -> usize {
+        self.nets[net].open(&self.poured)
+    }
+
+    /// Which terminals of each net are joined to which.
+    fn held(&self) -> Vec<Vec<usize>> {
+        let of = |net: &Net| {
+            let (mut piece, _) = net.pieces(&self.poured);
+            piece.truncate(net.terminals.len());
+            piece
+        };
+        self.nets.iter().map(of).collect()
+    }
+
+    /// Fill the pours round the copper that is down. A net whose pads stand in
+    /// other pieces than before is asked again which of them can be joined.
+    fn refill(&mut self) {
+        let before = self.held();
+        let Board { cells, fills, .. } = &self.board;
+        self.poured.refill(cells, fills, &mut self.nets);
+        for (net, (before, now)) in before.iter().zip(self.held()).enumerate() {
+            if *before != now {
+                self.nets[net].sealed.fill(0);
             }
         }
     }
@@ -920,7 +1000,7 @@ impl Router {
                     }
                     if hit {
                         self.drop_loose(other);
-                        queue.extend(std::iter::repeat_n(other, self.nets[other].open()));
+                        queue.extend(std::iter::repeat_n(other, self.open(other)));
                     }
                 }
                 if !self.fits(net, &path) {
@@ -939,6 +1019,43 @@ impl Router {
                 break;
             }
         }
+    }
+
+    /// Join what the tracks cut the pours into.
+    ///
+    /// The pours were filled round the copper of the file, and the tracks laid
+    /// since took their part of them. Filled again, a pour may have left pads
+    /// behind; those are connections like any other, and the copper that joins
+    /// them may cut a pour in its turn. The board kept is the one with the
+    /// fewest connections open when its own pours are filled round it.
+    fn mend(&mut self) {
+        let mut known = self.merit().open;
+        self.refill();
+        let mut kept = (self.merit(), self.snapshot());
+        for _ in 0..MENDS {
+            let mut best = Best {
+                merit: self.merit(),
+                paths: self.snapshot(),
+            };
+            // Where the pours lost nothing, every connection still open was
+            // tried before.
+            if best.merit.open <= known || self.board.work >= MEND_BUDGET {
+                break;
+            }
+            let queue = (0..self.nets.len())
+                .flat_map(|net| std::iter::repeat_n(net, self.open(net)))
+                .collect();
+            self.run(queue, WORK_BUDGET / 8, &mut best);
+            self.restore(&best.paths);
+            known = best.merit.open;
+            self.refill();
+            let merit = self.merit();
+            if merit < kept.0 {
+                kept = (merit, self.snapshot());
+            }
+        }
+        self.restore(&kept.1);
+        self.refill();
     }
 
     /// The cheapest way across other nets' laid copper.
@@ -1042,23 +1159,13 @@ impl RoutingStrategy for LegalStrategy {
         config: &AutorouteConfig,
     ) -> RoutingResult {
         let _span = tracing::info_span!("legal_strategy").entered();
-        let Some((size, stack)) = world.board_info() else {
+        if world.board_info().is_none() {
             return RoutingResult::failed("No board to route");
-        };
-        let constraints = rules.constraints_for_net(NO_NET).clone();
-        let layers = stack.count.clamp(1, 32) as usize;
-        let area = size.width.0 as i128 * size.height.0 as i128 * layers as i128;
-        let wanted = config.grid_resolution_nm.unwrap_or(CELL_NM);
-        let step = cell_size(wanted, area, canvases(world, rules));
-        let cells = Cells {
-            step,
-            width: (size.width.0 / step + 1) as i32,
-            height: (size.height.0 / step + 1) as i32,
-            layers,
-        };
-        let Some(mut router) = build(world, library, rules, cells, &constraints) else {
+        }
+        let Some(mut router) = router_of(world, library, rules, config.grid_resolution_nm) else {
             return RoutingResult::complete(Vec::new(), Vec::new());
         };
+        let step = router.board.cells.step;
         router.board.via_cost = ((VIA_WORTH_NM / step) as f64
             * f64::from(STRAIGHT)
             * config.via_cost_multiplier) as u32;
@@ -1081,13 +1188,16 @@ impl RoutingStrategy for LegalStrategy {
                 .nets
                 .iter()
                 .enumerate()
-                .flat_map(|(i, n)| std::iter::repeat_n(i, n.open()))
+                .flat_map(|(i, n)| std::iter::repeat_n(i, n.open(&router.poured)))
                 .collect();
             router.run(queue, WORK_BUDGET / 8, &mut best);
         }
         let paths = std::mem::take(&mut best.paths);
         router.restore(&paths);
         router.polish(WORK_BUDGET / 8);
+        if router.poured.pour_count() > 0 {
+            router.mend();
+        }
 
         let (routes, vias, dropped) = router.output(world, library, rules);
         let open = router.merit().open + dropped;
@@ -1109,6 +1219,48 @@ impl RoutingStrategy for LegalStrategy {
             RoutingResult::partial(routes, vias, open)
         }
     }
+}
+
+/// The board on the grid, its pours filled round the copper that is there, or
+/// `None` when there is no net to join.
+fn router_of(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    rules: &dyn RoutingRuleSet,
+    grid_resolution_nm: Option<i64>,
+) -> Option<Router> {
+    let (size, stack) = world.board_info()?;
+    let constraints = rules.constraints_for_net(NO_NET).clone();
+    let layers = stack.count.clamp(1, 32) as usize;
+    let area = size.width.0 as i128 * size.height.0 as i128 * layers as i128;
+    let canvases = canvases(world, rules) + poured::canvases(world, rules, &constraints);
+    let step = cell_size(grid_resolution_nm.unwrap_or(CELL_NM), area, canvases);
+    let cells = Cells {
+        step,
+        width: (size.width.0 / step + 1) as i32,
+        height: (size.height.0 / step + 1) as i32,
+        layers,
+    };
+    let mut router = build(world, library, rules, cells, &constraints)?;
+    router.refill();
+    Some(router)
+}
+
+/// How many connections the copper on the board leaves open when its pours are
+/// filled round it, or `None` for a board with no pour.
+///
+/// A router that takes a pour for its outline says nothing of the pads its own
+/// tracks cut off from it, so a board it left is asked here.
+pub(crate) fn open_round_the_pours(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    rules: &dyn RoutingRuleSet,
+) -> Option<usize> {
+    let poured = |(_, zone, _): &(_, cypcb_world::components::Zone, _)| zone.is_copper_pour();
+    if !world.all_zones().iter().any(poured) {
+        return None;
+    }
+    Some(router_of(world, library, rules, None).map_or(0, |router| router.merit().open))
 }
 
 /// The nets in the order their connections are tried, one entry for each: the
@@ -1157,7 +1309,7 @@ fn build(
 ) -> Option<Router> {
     let layers = cells.layers;
     let plane = cells.plane();
-    let ratsnest = extract_ratsnest(world, library);
+    let ratsnest = extract_every_pad(world, library);
     let widths: Vec<Nm> = ratsnest
         .iter()
         .map(|net| {
@@ -1199,11 +1351,14 @@ fn build(
 
     // The copper of each net that is there already, joined as the checker
     // joins it.
-    let pieces = cypcb_drc::rules::copper_pieces(world);
+    let pieces = cypcb_drc::rules::copper_pieces_without_pours(world);
     let mut nets = Vec::new();
     // The pads of each terminal. Which of their cells a track may end on is
     // asked once the board is drawn.
     let mut ends: Vec<Vec<Vec<&NetPad>>> = Vec::new();
+    // The copper of the file that may stand in a pour: its net, the terminal it
+    // belongs to when a pad is joined to it, and its cells.
+    let mut copper_before: Vec<(usize, Option<usize>, Vec<u32>)> = Vec::new();
     for (net, width) in ratsnest.iter().zip(&widths) {
         let of_net = pieces.iter().find(|p| p.net == net.net_id);
         let mut groups: Vec<(Option<usize>, Terminal, Vec<&NetPad>)> = Vec::new();
@@ -1249,6 +1404,22 @@ fn build(
         if groups.len() < 2 {
             continue;
         }
+        if let Some(of_net) = of_net {
+            for (index, piece) in of_net.pieces.iter().enumerate() {
+                let terminal = groups.iter().position(|(of, ..)| *of == Some(index));
+                let mut nodes = poured::cells_of_vias(&cells, &piece.vias);
+                // A track of a terminal is among its cells already.
+                for s in piece.segments.iter().filter(|_| terminal.is_none()) {
+                    if let Some(layer) = crate::grid::layer_to_index(s.layer) {
+                        let ends = ([s.start.x.0, s.start.y.0], [s.end.x.0, s.end.y.0]);
+                        cells.near_line(ends.0, ends.1, s.half_width, |cell| {
+                            nodes.push((layer * plane + cell) as u32)
+                        });
+                    }
+                }
+                copper_before.push((nets.len(), terminal, nodes));
+            }
+        }
         let clearance = clearance_of(net.net_id);
         let class = |sizes: &[(i64, i64)], half: i64| {
             sizes
@@ -1265,6 +1436,9 @@ fn build(
             clearance,
             terminals: Vec::new(),
             paths: Vec::new(),
+            fills: Vec::new(),
+            joined: Vec::new(),
+            bridged: Vec::new(),
         });
         let (terminals, of_net) = groups.into_iter().map(|(_, t, pads)| (t, pads)).unzip();
         nets.last_mut().expect("just added").terminals = terminals;
@@ -1273,6 +1447,10 @@ fn build(
     if nets.is_empty() {
         return None;
     }
+
+    let plans = poured::plans(world, &nets, constraints);
+    let fills = listed(plans.iter().map(|plan| plan.size(&nets)).collect());
+    let poured = Poured::new(world, &cells, plans, &fills, &nets, &ends, &copper_before);
 
     let drilled = drilled_spans(world, rules, layers as u8);
     let spans = (0..layers * layers)
@@ -1297,6 +1475,7 @@ fn build(
         cells,
         tracks: tracks.iter().map(|s| Canvas::new(*s, nodes)).collect(),
         vias: vias.iter().map(|s| Canvas::new(*s, nodes)).collect(),
+        fills: fills.iter().map(|s| Canvas::new(*s, nodes)).collect(),
         no_hole: vec![false; plane],
         holes: vec![Laid::default(); plane],
         history: vec![0; nodes],
@@ -1309,6 +1488,7 @@ fn build(
         nodes: vec![Node::default(); nodes],
         search: 0,
         goal: vec![0; nodes],
+        goals: ([i32::MAX; 2], [i32::MIN; 2]),
         work: 0,
         via_cost: 0,
         refused: Vec::new(),
@@ -1317,8 +1497,11 @@ fn build(
 
     let obstacles = BoardObstacles::from_board(world, library);
     let edge = BoardEdge::of_or_size(world);
-    let tracks = board.tracks.iter_mut().map(|canvas| (canvas, false));
-    for (canvas, is_via) in tracks.chain(board.vias.iter_mut().map(|canvas| (canvas, true))) {
+    let pours = board.fills.len();
+    let vias = board.vias.iter_mut().map(|canvas| (canvas, true));
+    let tracks = board.fills.iter_mut().chain(board.tracks.iter_mut());
+    let tracks = tracks.map(|canvas| (canvas, false));
+    for (index, (canvas, is_via)) in tracks.chain(vias).enumerate() {
         let half = canvas.half;
         let reach = |other: i64| {
             if is_via {
@@ -1399,7 +1582,8 @@ fn build(
                 }
             }
         }
-        if obstacles.has_keepouts() {
+        // What keeps tracks out keeps no pour out: `Poured` asks for those.
+        if obstacles.has_keepouts() && index >= pours {
             for layer in 0..layers {
                 for cell in 0..plane {
                     let at = cells.at(cell);
@@ -1428,7 +1612,11 @@ fn build(
             }
         }
     }
-    Some(Router { board, nets })
+    Some(Router {
+        board,
+        nets,
+        poured,
+    })
 }
 
 /// How many canvases the design takes at most: for tracks one for each width and
@@ -1723,6 +1911,9 @@ mod tests {
             clearance: 127_000,
             terminals: (0..terminals).map(|t| terminal(10 * t)).collect(),
             paths: Vec::new(),
+            fills: Vec::new(),
+            joined: Vec::new(),
+            bridged: Vec::new(),
         }
     }
 
@@ -1754,15 +1945,15 @@ mod tests {
     #[test]
     fn a_path_that_ends_on_another_path_joins_what_that_one_joins() {
         let mut net = net(4);
-        assert_eq!(net.open(), 3);
+        assert_eq!(net.open(&Poured::default()), 3);
         net.paths.push(joining(&[0, 1, 2, 10]));
-        assert_eq!(net.open(), 2);
+        assert_eq!(net.open(&Poured::default()), 2);
         net.paths.push(joining(&[2, 12, 20]));
-        assert_eq!(net.open(), 1);
+        assert_eq!(net.open(&Poured::default()), 1);
         // Joined to nothing: it closes nothing.
         net.paths.push(joining(&[41, 42]));
-        assert_eq!(net.open(), 1);
-        assert_eq!(net.pieces().0, [0, 0, 0, 3, 0, 0, 6]);
+        assert_eq!(net.open(&Poured::default()), 1);
+        assert_eq!(net.pieces(&Poured::default()).0, [0, 0, 0, 3, 0, 0, 6]);
     }
 
     #[test]
