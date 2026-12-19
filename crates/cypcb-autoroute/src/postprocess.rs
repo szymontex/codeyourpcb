@@ -13,7 +13,7 @@ use cypcb_drc::rules::clearance::segment_distance;
 use cypcb_drc::rules::NetPad;
 use cypcb_router::types::{RouteSegment, ViaPlacement};
 use cypcb_rules::RoutingRuleSet;
-use cypcb_world::NetId;
+use cypcb_world::{NetId, Via};
 
 use crate::edge_guard::EdgeGuard;
 use crate::grid::{index_to_layer, RoutingGrid};
@@ -279,6 +279,150 @@ pub fn join_pins(
     let count = laid.len();
     segments.extend(laid);
     count
+}
+
+/// The parts of a path that are not on the board yet.
+///
+/// A search starts at a pin, and the cheapest way out of it is along the net's
+/// own copper. Drawn as it is found, that way is the same trace twice and the
+/// same hole drilled twice. A step along the middle of a segment of the net, or
+/// down a via of it, is left out, and the path falls into what lies between.
+pub fn not_yet_laid(
+    grid: &RoutingGrid,
+    net: NetId,
+    path: &[GridNode],
+    segments: &[RouteSegment],
+    vias: &[ViaPlacement],
+) -> Vec<Vec<GridNode>> {
+    let at = |node: &GridNode| {
+        let point = grid.grid_to_nm(node.0.into(), node.1.into());
+        [point.x.0, point.y.0]
+    };
+    let laid = |from: &GridNode, to: &GridNode| {
+        let (a, b) = (at(from), at(to));
+        if from.2 != to.2 {
+            let layers = [from.2, to.2].map(|layer| index_to_layer(layer.into()).to_copper_mask());
+            return vias.iter().filter(|via| via.net_id == net).any(|via| {
+                let copper = copper_of(via);
+                [via.position.x.0, via.position.y.0] == a && layers.iter().all(|l| copper & l != 0)
+            });
+        }
+        let layer = index_to_layer(from.2.into());
+        segments
+            .iter()
+            .filter(|s| s.net_id == net && s.layer == layer)
+            .any(|s| {
+                let (start, end) = ([s.start.x.0, s.start.y.0], [s.end.x.0, s.end.y.0]);
+                [a, b]
+                    .iter()
+                    .all(|&p| segment_distance(p, p, start, end) == 0)
+            })
+    };
+    let mut pieces = Vec::new();
+    let mut piece: Vec<GridNode> = Vec::new();
+    for step in path.windows(2) {
+        if laid(&step[0], &step[1]) {
+            pieces.push(std::mem::take(&mut piece));
+            continue;
+        }
+        if piece.is_empty() {
+            piece.push(step[0]);
+        }
+        piece.push(step[1]);
+    }
+    pieces.push(piece);
+    pieces.retain(|piece| !piece.is_empty());
+    pieces
+}
+
+/// The copper layers a via has a ring on.
+fn copper_of(placed: &ViaPlacement) -> u32 {
+    let mut via = Via::new(placed.position, placed.net_id);
+    via.start_layer = placed.start_layer;
+    via.end_layer = placed.end_layer;
+    via.copper_mask()
+}
+
+/// What a board already has that new copper must keep its distance from.
+pub struct Surroundings<'a> {
+    /// The segments on the board.
+    pub segments: &'a [RouteSegment],
+    /// The vias on the board.
+    pub vias: &'a [ViaPlacement],
+    /// Every pad, the ones on no net too.
+    pub pads: &'a [NetPad],
+    /// The edge of the board, when the rules keep copper off it.
+    pub edge: Option<&'a EdgeGuard>,
+    /// The holes that are not a via above: the path of the bit and its radius.
+    pub holes: &'a [([i64; 2], [i64; 2], i64)],
+    /// How far a hole keeps from every other, whatever its net.
+    pub hole_to_hole: Nm,
+}
+
+/// Whether new copper keeps `clearance` from every other net's, its distance
+/// from the edge of the board, and each new hole its distance from every hole.
+pub fn keeps_clear(
+    segments: &[RouteSegment],
+    vias: &[ViaPlacement],
+    board: &Surroundings,
+    clearance: Nm,
+) -> bool {
+    // A segment of no length is a disc, so a via is one on each layer it has.
+    struct Stroke {
+        net: NetId,
+        layers: u32,
+        ends: [Point; 2],
+        half: i64,
+    }
+    let strokes = |segments: &[RouteSegment], vias: &[ViaPlacement]| -> Vec<Stroke> {
+        let of_segments = segments.iter().map(|s| Stroke {
+            net: s.net_id,
+            layers: s.layer.to_copper_mask(),
+            ends: [s.start, s.end],
+            half: s.width.0 / 2,
+        });
+        let of_vias = vias.iter().map(|v| Stroke {
+            net: v.net_id,
+            layers: copper_of(v),
+            ends: [v.position, v.position],
+            half: v.outer_diameter.0 / 2,
+        });
+        of_segments.chain(of_vias).collect()
+    };
+    let others = strokes(board.segments, board.vias);
+    let at = |p: Point| [p.x.0, p.y.0];
+    let drilled = |via: &ViaPlacement| (at(via.position), at(via.position), via.drill.0 / 2);
+    let holes_clear = vias.iter().enumerate().all(|(index, via)| {
+        let (here, _, radius) = drilled(via);
+        let placed = board.vias.iter().chain(&vias[..index]).map(drilled);
+        placed
+            .chain(board.holes.iter().copied())
+            .all(|(start, end, other)| {
+                segment_distance(here, here, start, end) - radius - other >= board.hole_to_hole.0
+            })
+    });
+    holes_clear
+        && strokes(segments, vias).iter().all(|new| {
+            others
+                .iter()
+                .filter(|other| other.net != new.net && other.layers & new.layers != 0)
+                .all(|other| {
+                    segment_distance(
+                        at(new.ends[0]),
+                        at(new.ends[1]),
+                        at(other.ends[0]),
+                        at(other.ends[1]),
+                    ) >= new.half + other.half + clearance.0
+                })
+                && board
+                    .pads
+                    .iter()
+                    .filter(|pad| pad.net != new.net && pad.mask & new.layers != 0)
+                    .all(|pad| pad.distance_to(new.ends[0], new.ends[1]) >= new.half + clearance.0)
+                && board.edge.is_none_or(|edge| {
+                    edge.allows(at(new.ends[0]), at(new.ends[1]), Nm(2 * new.half))
+                })
+        })
 }
 
 fn distance(a: Point, b: Point) -> i64 {
@@ -619,5 +763,179 @@ mod tests {
             );
             assert_eq!(seg.net_id, net_id);
         }
+    }
+
+    #[test]
+    fn new_copper_keeps_its_distance_from_every_other_net() {
+        let (a, b) = (NetId::new(1), NetId::new(2));
+        let wide = Nm::from_mm(0.2);
+        let along = |net, layer, y: f64| {
+            let (from, to) = (Point::from_mm(0.0, y), Point::from_mm(10.0, y));
+            RouteSegment::new(net, layer, wide, from, to)
+        };
+        let clearance = Nm::from_mm(0.127);
+        let clear = |new: &RouteSegment, laid: &[RouteSegment], vias: &[ViaPlacement]| {
+            let board = Surroundings {
+                segments: laid,
+                vias,
+                pads: &[],
+                edge: None,
+                holes: &[],
+                hole_to_hole: Nm(0),
+            };
+            keeps_clear(std::slice::from_ref(new), &[], &board, clearance)
+        };
+        let new = along(a, Layer::TopCopper, 0.0);
+
+        // Two 0.2mm traces: 0.327mm from middle to middle is the clearance.
+        assert!(clear(&new, &[along(b, Layer::TopCopper, 0.327)], &[]));
+        assert!(!clear(&new, &[along(b, Layer::TopCopper, 0.326)], &[]));
+        assert!(clear(&new, &[along(b, Layer::BottomCopper, 0.0)], &[]));
+        assert!(
+            clear(&new, &[along(a, Layer::TopCopper, 0.1)], &[]),
+            "its own"
+        );
+
+        // A via 0.6mm across is on every layer it passes.
+        let via = |y: f64| ViaPlacement::through_hole(b, Point::from_mm(5.0, y), Nm::from_mm(0.3));
+        for layer in [Layer::TopCopper, Layer::Inner(0), Layer::BottomCopper] {
+            let new = along(a, layer, 0.0);
+            assert!(clear(&new, &[], &[via(0.527)]));
+            assert!(!clear(&new, &[], &[via(0.526)]));
+        }
+        // And a new via is measured as a trace is.
+        let dropped = [ViaPlacement::through_hole(
+            a,
+            Point::from_mm(5.0, 0.5),
+            Nm::from_mm(0.3),
+        )];
+        for (net, kept) in [(b, false), (a, true)] {
+            let board = Surroundings {
+                segments: &[along(net, Layer::Inner(0), 0.0)],
+                vias: &[],
+                pads: &[],
+                edge: None,
+                holes: &[],
+                hole_to_hole: Nm(0),
+            };
+            assert_eq!(keeps_clear(&[], &dropped, &board, clearance), kept);
+        }
+    }
+
+    #[test]
+    fn a_new_hole_keeps_its_distance_from_every_hole() {
+        let net = NetId::new(1);
+        let drill = Nm::from_mm(0.3);
+        let via = |net, x: f64| ViaPlacement::through_hole(net, Point::from_mm(x, 5.0), drill);
+        let clear = |new: &[ViaPlacement], vias: &[ViaPlacement], slot: Option<f64>| {
+            let holes: Vec<_> = slot
+                .map(|x| {
+                    (
+                        [Nm::from_mm(x).0, 0],
+                        [Nm::from_mm(x).0, 9_000_000],
+                        500_000,
+                    )
+                })
+                .into_iter()
+                .collect();
+            let board = Surroundings {
+                segments: &[],
+                vias,
+                pads: &[],
+                edge: None,
+                holes: &holes,
+                hole_to_hole: Nm::from_mm(0.5),
+            };
+            keeps_clear(&[], new, &board, Nm::from_mm(0.127))
+        };
+        // Two 0.3mm holes: 0.8mm from middle to middle, the net's own too.
+        let new = [via(net, 5.0)];
+        assert!(clear(&new, &[via(net, 5.8)], None));
+        assert!(!clear(&new, &[via(net, 5.79)], None), "its own net's hole");
+        assert!(!clear(&new, &[via(net, 5.0)], None), "the same hole");
+        // A slot 1mm wide that passes 5mm above its own end.
+        assert!(clear(&new, &[], Some(6.15)));
+        assert!(!clear(&new, &[], Some(6.14)));
+        // And the new ones from each other.
+        assert!(clear(&[via(net, 5.0), via(net, 5.8)], &[], None));
+        assert!(!clear(&[via(net, 5.0), via(net, 5.79)], &[], None));
+    }
+
+    #[test]
+    fn a_path_along_the_nets_own_copper_starts_where_it_leaves_it() {
+        let grid = make_test_grid(20, 20, 1_000_000, 2);
+        let net = NetId::new(1);
+        let at = |x: u32, y: u32| grid.grid_to_nm(x, y);
+        let wide = Nm::from_mm(0.2);
+        let trace = |net, layer, to| RouteSegment::new(net, layer, wide, at(2, 2), to);
+        let via = |net| ViaPlacement::through_hole(net, at(5, 2), Nm::from_mm(0.3));
+
+        // Along y = 2 to a via, down it, and on to (8, 5).
+        let along = [(2, 2, 0), (3, 2, 0), (4, 2, 0), (5, 2, 0)];
+        let off = [(5, 2, 1), (6, 3, 1), (7, 4, 1), (8, 5, 1)];
+        let path = [along, off].concat();
+        let whole_path = std::slice::from_ref(&path);
+        let left = |segments: &[RouteSegment], vias: &[ViaPlacement]| {
+            not_yet_laid(&grid, net, &path, segments, vias)
+        };
+        let whole = trace(net, Layer::TopCopper, at(9, 2));
+        assert_eq!(left(&[], &[]), whole_path, "nothing is laid");
+        assert_eq!(
+            left(std::slice::from_ref(&whole), &[via(net)]),
+            [off.to_vec()]
+        );
+        assert_eq!(
+            left(std::slice::from_ref(&whole), &[]),
+            [path[3..].to_vec()],
+            "the hole is still to be drilled"
+        );
+        assert_eq!(
+            left(&[], &[via(net)]),
+            [along.to_vec(), off.to_vec()],
+            "what is laid in the middle parts the path"
+        );
+        // A trace that ends at 4mm covers half the step between the middles of
+        // cells 3 and 4: the step is still to be laid.
+        let short = trace(net, Layer::TopCopper, Point::new(Nm(4_000_000), at(2, 2).y));
+        assert_eq!(left(&[short], &[]), [path[1..].to_vec()]);
+
+        // Another net's copper, and the other layer's, is not the path's.
+        let other = NetId::new(2);
+        assert_eq!(
+            left(&[trace(other, Layer::TopCopper, at(9, 2))], &[via(other)]),
+            whole_path
+        );
+        assert_eq!(
+            left(&[trace(net, Layer::BottomCopper, at(9, 2))], &[]),
+            whole_path
+        );
+        // A via that does not reach the layer the path goes to.
+        let mut blind = via(net);
+        blind.end_layer = Layer::Inner(0);
+        assert_eq!(left(&[], &[blind]), whole_path);
+        assert!(not_yet_laid(&grid, net, &along, &[whole], &[]).is_empty());
+    }
+
+    #[test]
+    fn new_copper_keeps_its_distance_from_the_edge() {
+        let mut world = cypcb_world::BoardWorld::new();
+        world.set_board("t".into(), (Nm::from_mm(20.0), Nm::from_mm(10.0)), 2);
+        let edge = EdgeGuard::of_board(&world, Nm::from_mm(0.3));
+        let board = Surroundings {
+            segments: &[],
+            vias: &[],
+            pads: &[],
+            edge: edge.as_ref(),
+            holes: &[],
+            hole_to_hole: Nm(0),
+        };
+        let clear = |y: f64| {
+            let (from, to) = (Point::from_mm(5.0, y), Point::from_mm(15.0, y));
+            let new =
+                RouteSegment::new(NetId::new(1), Layer::TopCopper, Nm::from_mm(0.2), from, to);
+            keeps_clear(&[new], &[], &board, Nm::from_mm(0.127))
+        };
+        assert!(clear(0.4));
+        assert!(!clear(0.39));
     }
 }

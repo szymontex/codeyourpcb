@@ -55,9 +55,11 @@ const COMPARES_PLAIN_NETS: &[(&str, usize, &str)] = &[
     ),
     (
         "crates/cypcb-autoroute/src/postprocess.rs",
-        4,
+        6,
         "`join_pins` asks whether a RouteSegment or a ViaPlacement is on the net of a pad: the \
-         copper is the router's own and carries a NetId, and `NetPad::net` is a NetId",
+         copper is the router's own and carries a NetId, and `NetPad::net` is a NetId; \
+         `not_yet_laid` asks the same of the net it routes, where copper of the file on no net \
+         carries `NO_NET`, which no routed net is",
     ),
 ];
 

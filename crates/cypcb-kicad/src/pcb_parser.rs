@@ -774,6 +774,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
             routes: route_segments,
             vias: via_placements,
             smoothing: None,
+            finishing: None,
         })
     };
 
