@@ -1021,7 +1021,7 @@ impl PcbEngine {
         serde_json::to_string(&violations).unwrap_or_else(|_| "[]".to_string())
     }
 
-    /// Run the built-in A* autorouter on the current board.
+    /// Route the current board once, as `cypcb route --fast` does.
     ///
     /// Clears existing autorouted traces, routes all unrouted nets,
     /// applies the results, and rebuilds the spatial index.
@@ -1037,7 +1037,7 @@ impl PcbEngine {
 
         let preset = self.preset();
         let rules = cypcb_drc::ruleset_for_world(preset, &self.world);
-        let config = AutorouteConfig::default();
+        let config = AutorouteConfig::one_run();
 
         let result = route_board(&mut self.world, &self.footprint_lib, &rules, &config);
 

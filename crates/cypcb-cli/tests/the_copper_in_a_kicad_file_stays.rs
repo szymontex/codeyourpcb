@@ -99,18 +99,19 @@ fn joined_board() -> PathBuf {
     root().join("crates/cypcb-kicad/tests/fixtures/kicad10-slotted.kicad_pcb")
 }
 
+/// The one contact is the file's own, USB_D+ on USB_D-.
 #[test]
 fn the_router_goes_round_the_copper_the_file_carries() {
     let run = route(&usb_joystick(), &[], "round");
     assert!(run.success, "{}", run.said);
-    assert_eq!(contacts(&run.routed), 4, "{}", run.said);
+    assert_eq!(contacts(&run.routed), 1, "{}", run.said);
 }
 
 #[test]
 fn a_board_asked_for_without_its_copper_is_routed_as_it_was() {
     let run = route(&usb_joystick(), &["--ignore-board-copper"], "blind");
     assert!(run.success, "{}", run.said);
-    assert_eq!(contacts(&run.routed), 7, "{}", run.said);
+    assert_eq!(contacts(&run.routed), 1, "{}", run.said);
 }
 
 /// Every connection of `kicad10-slotted` is joined by the two traces in its

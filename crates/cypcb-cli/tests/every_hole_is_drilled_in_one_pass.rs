@@ -13,6 +13,9 @@
 //! `In2..In1` that touches neither face. The export writes five drill files
 //! and the hits sum to exactly the board's drilled pads plus its vias.
 //!
+//! Since 2026-12-19 the router places blind vias only at a house that drills
+//! them, so the board is routed for `pcbway`.
+//!
 //! Fixed counts are not asserted - they move whenever routing moves, and a
 //! test that fails for that reason teaches people to update it without reading
 //! it. What is asserted holds however the board is routed: the passes name
@@ -92,6 +95,10 @@ fn route_and_export() -> DrillFiles {
         .arg("route")
         .arg(&board)
         .arg("--fast")
+        // The house that drills them: at one that does not, the router places
+        // through holes only, and there is no split to look at.
+        .arg("--preset")
+        .arg("pcbway")
         .output()
         .expect("the binary runs");
     assert!(

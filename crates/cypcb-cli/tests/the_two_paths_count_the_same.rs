@@ -135,33 +135,15 @@ fn every_example_is_counted_the_same_by_both() {
 /// Every example is a placement with no copper between the parts, so what the
 /// two paths were compared on is mostly pins nobody joined. Clearance rows -
 /// the kind that made `score` and `check` differ by a factor of six once - only
-/// appear in numbers once there is copper to measure, and a router puts it
-/// there in a way no fixture in this repository does.
+/// appear in numbers once there is copper to measure.
 ///
-/// `qfp_fanout` rather than `led_blink`: the small board routed to a handful
-/// of clearance faults until 2026-08-28, when the router's pad obstacles
-/// became rectangles and it started routing clean. A test that needs copper
-/// close enough to measure has to run on a board that still produces some.
+/// The board is `qfp_fanout` as the router laid it before 2026-12-19. What it
+/// writes now holds no clearance row, and a test that counts them has to run on
+/// a board that has some.
 #[test]
 fn a_routed_board_is_counted_the_same_by_both() {
-    let dir = cypcb_fixtures::scratch_dir("cypcb-two-paths-routed");
-    let routed = dir.join("routed.kicad_pcb");
-
-    let output = Command::new(env!("CARGO_BIN_EXE_cypcb"))
-        .arg("route")
-        .arg(repo_root().join("tests/fixtures/benchmark/qfp_fanout.kicad_pcb"))
-        .arg("--in-house")
-        .arg("--fast")
-        .arg("-o")
-        .arg(&routed)
-        .output()
-        .expect("the binary runs");
-    assert!(
-        output.status.success(),
-        "routing the fixture failed:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-
+    let routed =
+        repo_root().join("crates/cypcb-cli/tests/fixtures/qfp_fanout_laid_too_near.kicad_pcb");
     let source = std::fs::read_to_string(&routed).expect("the routed board was written");
     let engine = what_the_engine_found_in_kicad(&source).expect("the engine reads a KiCad board");
     let command = what_the_command_found(&routed).expect("the command reads it too");

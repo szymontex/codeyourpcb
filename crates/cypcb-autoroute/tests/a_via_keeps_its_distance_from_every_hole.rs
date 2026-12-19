@@ -147,13 +147,11 @@ fn the_price_moves_the_vias_and_keeps_them_off_the_holes() {
     // brings them to 26), from 53 to 18 on multi_ic and from 49 to 65 on
     // qfp_fanout (to 56). Measured before the change: stm32_breakout 24 -> 33,
     // multi_ic 53 -> 41, qfp_fanout 49 -> 65.
+    // 2026-12-19: two. The router drills only the spans the house does, and
+    // multi_ic went from 18 shorts unpriced to 22 priced.
     assert_eq!(
         helped,
-        [
-            "stm32_breakout.kicad_pcb",
-            "multi_ic.kicad_pcb",
-            "qfp_fanout.kicad_pcb"
-        ],
+        ["stm32_breakout.kicad_pcb", "qfp_fanout.kicad_pcb"],
         "the boards the price takes shorts off; the table in this file's \
          header is the measurement this list comes from"
     );

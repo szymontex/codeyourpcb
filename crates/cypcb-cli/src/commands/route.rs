@@ -92,33 +92,24 @@ pub struct RouteCommand {
 
     /// Route the board several ways, score each and keep the best.
     ///
-    /// This is what `--in-house` does anyway; the flag is kept because it
-    /// reads as an instruction and because it turns the in-house router on by
-    /// itself.
+    /// Without this flag the search stops after the variant that keeps clear
+    /// when that one joined every net and left no finding the board had not
+    /// got before: no other variant can leave fewer. With it every variant is
+    /// routed, which is for comparing them on length, vias and use of the
+    /// layers.
     #[arg(long)]
     pub variants: bool,
 
-    /// Route once, with the default settings, instead of keeping the best of
-    /// several.
+    /// Route once, keeping clear, instead of keeping the best of several.
     ///
-    /// Eight routing settings have been measured on this project's benchmark
-    /// boards and none is best everywhere, so the router asks the board rather
-    /// than guessing - at roughly eight times the wall clock. On
-    /// `examples/blink.cypcb` that is 0.06s against 0.9s, and 9 violations
-    /// with 6 shorts against 5 with 3.
+    /// The one run is the variant that lays no copper nearer another net than
+    /// the rules allow, and says what it left open. Measured on 2026-12-19, one
+    /// run against all nineteen: 7s against 51s on `qfp_fanout`, 6s against 79s
+    /// on `stm32_breakout`, 28s against 394s on `multi_ic` - with no short and
+    /// no pin open either way, because the search chose the same variant.
     ///
-    /// What it costs is worth stating. Re-measured on `multi_ic` on
-    /// 2026-08-08, release build: one default run gives **291 DRC violations
-    /// with 187 shorts** in 5.88s, best-of-eight gives **165 with 86** in
-    /// 86.03s, and `PathFinder Default` ranks **sixth of the eight** on that
-    /// board. This flag buys wall clock with copper - roughly twice the shorts
-    /// there. Use it when the wait matters more than the board.
-    ///
-    /// An earlier note here said the default came fourth on every benchmark
-    /// board and quoted `multi_ic` at 248/106 against 317/166. Those numbers
-    /// predate the fixture repairs - the comma that put two parts 50mm off the
-    /// board, and the header that ran past its edge - so they describe a board
-    /// that no longer exists.
+    /// The search is for the board where that run leaves a connection open and
+    /// another variant closes it.
     #[arg(long)]
     pub fast: bool,
 
@@ -613,7 +604,7 @@ impl RouteCommand {
         // carry how it was routed - so the name is dropped here rather than
         // threaded through the writer.
         let result = if self.fast {
-            route_board(&mut world, &library, &rules, &AutorouteConfig::default())
+            route_board(&mut world, &library, &rules, &AutorouteConfig::one_run())
         } else {
             self.route_variants(&mut world, &library, &rules)?.0
         };
@@ -652,6 +643,8 @@ impl RouteCommand {
                 result.status
             ));
         }
+
+        say_what_was_left_open(&result.status);
 
         // A board KiCad 10 saved declares no nets, so there is no number for a
         // segment to carry. Give the file a table rather than refusing to
@@ -794,27 +787,22 @@ impl RouteCommand {
         // What produced this board, in the words the file will carry. A routed
         // design used to say only that it came from `cypcb route --in-house` -
         // a flag that stopped being needed when the built-in router became the
-        // default - and never which of the thirteen candidates won, so the
+        // default - and never which of the candidates won, so the
         // board could not be reproduced from the file it produced.
         let (result, how) = if self.fast {
             eprintln!("Routing with the built-in autorouter...");
             (
-                route_board(&mut world, &library, &rules, &AutorouteConfig::default()),
-                "the default settings, once (`--fast`)".to_string(),
+                route_board(&mut world, &library, &rules, &AutorouteConfig::one_run()),
+                "`Keeps Clear`, once (`--fast`)".to_string(),
             )
         } else {
             self.route_variants(&mut world, &library, &rules)?
         };
 
-        match result.status {
-            RoutingStatus::Failed { ref reason } => {
-                return Err(miette::miette!("Routing failed: {reason}"));
-            }
-            RoutingStatus::Partial { unrouted_count } => {
-                eprintln!("Warning: {unrouted_count} connection(s) could not be routed");
-            }
-            RoutingStatus::Complete => {}
+        if let RoutingStatus::Failed { ref reason } = result.status {
+            return Err(miette::miette!("Routing failed: {reason}"));
         }
+        say_what_was_left_open(&result.status);
 
         apply_routes(&mut world, &result);
 
@@ -913,11 +901,17 @@ impl RouteCommand {
         library: &FootprintLibrary,
         rules: &cypcb_rules::presets::PresetRuleSet,
     ) -> Result<(cypcb_router::types::RoutingResult, String)> {
-        use cypcb_autoroute::variant::{default_variant_configs, generate_variants};
+        use cypcb_autoroute::variant::{
+            default_variant_configs, generate_until_clean, generate_variants,
+        };
         use cypcb_drc::DesignRules;
 
         let configs = default_variant_configs();
-        eprintln!("Routing {} variants and keeping the best...", configs.len());
+        let up_to = if self.variants { "" } else { "up to " };
+        eprintln!(
+            "Routing {up_to}{} variants and keeping the best...",
+            configs.len()
+        );
 
         // The fab the board is for, which is what every variant is scored
         // against. This used to read `constraints_for_net(rules, 0)` - net 0,
@@ -927,7 +921,12 @@ impl RouteCommand {
         // scored every net on the board against 3mm because a mains net
         // interned first. The preset is the preset, so ask it.
         let design_rules = DesignRules::from_constraints(&rules.preset().constraints());
-        let results = generate_variants(world, library, rules, &design_rules, &configs);
+        let search = if self.variants {
+            generate_variants
+        } else {
+            generate_until_clean
+        };
+        let results = search(world, library, rules, &design_rules, &configs);
 
         let best = results
             .first()
@@ -952,6 +951,14 @@ impl RouteCommand {
         // is said beside the name rather than folded into it.
         let repaired = if best.repaired { ", repaired" } else { "" };
         eprintln!("Chose {}{repaired}", best.name);
+        let stopped = results.len() == 1 && configs.len() > 1;
+        if stopped {
+            eprintln!(
+                "It joined every net and added no finding, so the other {} variants were not \
+                 routed. `--variants` routes them all.",
+                configs.len() - 1
+            );
+        }
 
         // The winner's own count of what it gave up on. This used to be
         // `RoutingResult::complete` whatever the winner left, so the default
@@ -965,14 +972,24 @@ impl RouteCommand {
                 best.unrouted,
             )
         };
-        Ok((
-            result,
+        let how = if stopped {
+            format!("`{}`, which left nothing to improve on", best.name)
+        } else {
             format!(
                 "best of {} variants, `{}`{repaired}",
                 results.len(),
                 best.name
-            ),
-        ))
+            )
+        };
+        Ok((result, how))
+    }
+}
+
+/// Say how many connections the router gave up on, for a board of either kind.
+/// A KiCad board was written without a word about them until 2026-12-19.
+fn say_what_was_left_open(status: &cypcb_router::types::RoutingStatus) {
+    if let cypcb_router::types::RoutingStatus::Partial { unrouted_count } = status {
+        eprintln!("Warning: {unrouted_count} connection(s) could not be routed");
     }
 }
 

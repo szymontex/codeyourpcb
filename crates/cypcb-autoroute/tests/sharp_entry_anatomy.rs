@@ -438,11 +438,13 @@ fn the_sharp_entries_against_every_pad_that_could_have_been_one() {
     // router began to take back each net that ends its negotiation on another
     // net's copper and to route it again where it may touch nothing: C5.2,
     // J2.9 and U1.17 are no longer made and C11.2 is, so three fewer and one
-    // more on the copper laid now.
+    // more on the copper laid now. Seven since 2026-12-19, when the router began
+    // to drill a layer change as a hole the build makes: `multi_ic` is laid
+    // differently and J3.6 and J4.2 are no longer made.
     assert_eq!(
         sharp.len(),
-        9,
-        "the census reports nine sharp entries across the six fixtures"
+        7,
+        "the census reports seven sharp entries across the six fixtures"
     );
 
     // The first reading, and the denominator that kills it. Every sharp pad is
@@ -890,8 +892,12 @@ fn a_circular_land_reads_the_same_from_its_own_geometry() {
     // J2.9 at 0.683 left on 2026-10-31, when the router began to take back each
     // net that ends its negotiation on another net's copper and to route it
     // again where it may touch nothing: `multi_ic` is laid differently and the
-    // entry is no longer made. Seven are left, 174 into a circular land in all.
-    const CANON_SHARP_RATIOS: &[f64] = &[0.241, 0.205, 0.156, 0.123, 0.116, 0.06, 0.06];
+    // entry is no longer made. Seven were left, 174 into a circular land in all.
+    //
+    // J3.6 at 0.205 and J4.2 at 0.06 left on 2026-12-19, when the router began
+    // to drill a layer change as a hole the build makes and `multi_ic` was laid
+    // differently again. Five are left, 180 into a circular land in all.
+    const CANON_SHARP_RATIOS: &[f64] = &[0.241, 0.156, 0.123, 0.116, 0.06];
     let mut printed: Vec<f64> = readings
         .iter()
         .filter(|r| r.sharp)

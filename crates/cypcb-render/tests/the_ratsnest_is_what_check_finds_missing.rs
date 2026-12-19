@@ -208,7 +208,7 @@ fn the_ratsnest_counts_what_check_finds_missing_on_every_board() {
         assert!(errors.is_empty(), "{fixture} loads: {errors}");
         // Before routing, where most of the board is open.
         boards.push((format!("{fixture} as drawn"), engine.build_snapshot()));
-        // `cypcb route --fast`: the default settings, once.
+        // `cypcb route --fast`: one run.
         let status = engine.auto_route();
         assert!(status.contains("\"ok\":true"), "{fixture} routes: {status}");
         boards.push((format!("{fixture} after --fast"), engine.build_snapshot()));

@@ -61,6 +61,13 @@ fn mm(nm: i64) -> String {
     }
 }
 
+/// The line this writer put ahead of its copper until 2026-12-19.
+///
+/// A KiCad file has no comment of that form. KiCad 10.0.6 refuses the whole
+/// board at it, `Expecting '('`, so every board routed here until then opened
+/// nowhere but here. It is taken out of a file that still has it.
+const OLD_MARK: &str = "\n  ; routed by cypcb\n";
+
 /// The same, for a board whose file declares no nets.
 ///
 /// **KiCad 10 writes no `(net N "name")` table.** Its pads carry `(net
@@ -100,6 +107,7 @@ pub fn append_routing_declaring(
             None => source.to_string(),
         }
     };
+    let source = source.replace(OLD_MARK, "\n");
     let source = source.as_str();
 
     let cut = source.rfind(')').ok_or(KicadWriteError::NotABoard)?;
@@ -121,7 +129,6 @@ pub fn append_routing_declaring(
     if !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str("\n  ; routed by cypcb\n");
 
     for segment in &routing.routes {
         let number = net_numbers
@@ -145,13 +152,7 @@ pub fn append_routing_declaring(
         let (x, y) = to_file(via.position.x.raw(), via.position.y.raw());
         out.push_str(&format!(
             "  (via (at {x} {y}) (size {}) (drill {}) (layers \"{}\" \"{}\") (net {number}))\n",
-            // A `ViaPlacement` carries a drill and no outer copper. The
-            // project already has one answer for that - `cypcb-router`
-            // turns a placement into a `Via` with `drill * 2` under the
-            // comment "Default annular ring" - and inventing a second one
-            // here would mean the file and the model disagree about the
-            // same via.
-            mm(via.drill.raw() * 2),
+            mm(via.outer_diameter.raw()),
             mm(via.drill.raw()),
             layer_name(via.start_layer)?,
             layer_name(via.end_layer)?,

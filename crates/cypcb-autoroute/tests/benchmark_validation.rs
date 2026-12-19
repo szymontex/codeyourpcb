@@ -12,6 +12,7 @@ use std::path::Path;
 use serde::Serialize;
 
 use cypcb_autoroute::astar_improved::ImprovedAStarStrategy;
+use cypcb_autoroute::legal::LegalStrategy;
 use cypcb_autoroute::pathfinder_v2::PathFinderStrategy;
 use cypcb_autoroute::scoring::{score_board, RoutingScore, ScoreWeights};
 use cypcb_autoroute::strategy::RoutingStrategy;
@@ -72,12 +73,16 @@ fn route_and_score(
     let library = parsed.library;
     let preset = preset_for_world(RulesPreset::JlcpcbStandard2Layer, &world);
     let rules = ruleset_for_world(preset, &world);
-    let config = AutorouteConfig::default();
+    let config = if strategy.name() == "legal" {
+        AutorouteConfig::one_run()
+    } else {
+        AutorouteConfig::default()
+    };
 
     // Route through the shipped entry point, not the bare strategy: repair is
     // part of what a user gets when they press Route, so it has to be part of
     // what the ratchets measure.
-    let result = if strategy.name() == "pathfinder" {
+    let result = if ["pathfinder", "legal"].contains(&strategy.name()) {
         route_board(&mut world, &library, &rules, &config)
     } else {
         strategy.route(&mut world, &library, &rules, &config)
@@ -428,10 +433,16 @@ type Ratchet = (&'static str, &'static str, u32, u32, u32, u32);
 /// finds no such path for stay open - 13, 21 and 19 - and a connection left
 /// open has no entry to examine. Sharp and refused did not move. The floor
 /// follows the copper down.
+///
+/// 240 -> 227 examined on `multi_ic` on 2026-12-19. The board is for a house
+/// that drills through holes only, and the router had joined 13 of those entries
+/// with blind and buried vias the same house refuses. It drills what the house
+/// drills now, and leaves open what that does not reach. `KEEPS_CLEAR_CENSUS`
+/// holds the run that ships, where nothing is left open.
 const ENTRY_CENSUS: [(usize, usize, usize); 6] = [
     (12, 0, 0),  // led_blink
     (144, 0, 1), // stm32_breakout
-    (240, 8, 5), // multi_ic
+    (227, 8, 5), // multi_ic
     (176, 0, 3), // shift_driver
     (131, 0, 2), // qfp_fanout
     (62, 0, 0),  // plane_board
@@ -448,10 +459,13 @@ const ENTRY_CENSUS: [(usize, usize, usize); 6] = [
 /// `multi_ic` and 67 to 21 on `qfp_fanout` in one routing. A connection left
 /// open is a thing the designer finishes; a contact is a board that does not
 /// work. These are ceilings and may only fall.
+///
+/// 21 to 33 on `multi_ic` on 2026-12-19, the one rise, and not a worse routing:
+/// the twelve had been joined by vias the board's house does not drill.
 fn unrouted_allowed(label: &str) -> usize {
     match label {
         "stm32_breakout" => 13,
-        "multi_ic" => 21,
+        "multi_ic" => 33,
         "qfp_fanout" => 19,
         _ => 0,
     }
@@ -961,6 +975,49 @@ fn benchmark_all_fixtures_drc() {
         "FAIL benchmark_all_fixtures_drc:\n  {}",
         failures.join("\n  ")
     );
+}
+
+/// What one run of the shipped router leaves on each fixture: violations in
+/// all, entries examined and entries too sharp. Measured on 2026-12-19. The
+/// violations may only fall and the entries only rise.
+const KEEPS_CLEAR_CENSUS: [(&str, &str, u32, usize, usize); 6] = [
+    ("led_blink.kicad_pcb", "led_blink", 0, 13, 0),
+    ("stm32_breakout.kicad_pcb", "stm32_breakout", 25, 167, 1),
+    ("multi_ic.kicad_pcb", "multi_ic", 36, 318, 0),
+    ("shift_driver.kicad_pcb", "shift_driver", 0, 196, 0),
+    ("qfp_fanout.kicad_pcb", "qfp_fanout", 2, 168, 1),
+    ("plane_board.kicad_pcb", "plane_board", 1, 61, 1),
+];
+
+/// The run `route --fast`, `score` and the viewer make: no copper on another
+/// net's and no connection open, on any fixture.
+#[test]
+#[ignore = "slow: routes every fixture"]
+fn benchmark_all_fixtures_drc_of_what_ships() {
+    let mut failures: Vec<String> = Vec::new();
+    for (filename, label, most, entries, most_sharp) in KEEPS_CLEAR_CENSUS {
+        let (score, route_count, unrouted, (report, sharp), _) =
+            route_and_score(&LegalStrategy, filename);
+        let (violations, shorts) = (score.drc_violations, score.shorts);
+        eprintln!(
+            "  {label}: {route_count} routes, {violations} violations, {shorts} shorts, \
+             {unrouted} unrouted, {} entries, {} sharp",
+            report.examined,
+            sharp.len()
+        );
+        if (shorts, unrouted, score.clearance_contacts) != (0, 0, 0) || route_count == 0 {
+            failures.push(format!("{label}: {shorts} shorts, {unrouted} open"));
+        }
+        if violations > most || report.examined < entries || sharp.len() > most_sharp {
+            failures.push(format!(
+                "{label}: {violations} violations of {most}, {} entries of {entries}, {} sharp of \
+                 {most_sharp}: {sharp:?}",
+                report.examined,
+                sharp.len()
+            ));
+        }
+    }
+    assert!(failures.is_empty(), "{}", failures.join("\n"));
 }
 
 /// Routes a board with `stop_at_own_copper` and reads `net-split` on either

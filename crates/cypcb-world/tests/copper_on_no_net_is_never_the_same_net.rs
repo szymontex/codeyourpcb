@@ -49,6 +49,12 @@ const COMPARES_PLAIN_NETS: &[(&str, usize, &str)] = &[
          NetId. A drawn trace on no net enters as NO_NET, which no routed net equals",
     ),
     (
+        "crates/cypcb-autoroute/src/legal.rs",
+        2,
+        "`NetCopper::net` and `NetPad::net` against the net to route: all three are a NetId, and \
+         a pad on no net carries `NO_NET`, which no routed net is",
+    ),
+    (
         "crates/cypcb-autoroute/src/pathfinder_v2.rs",
         1,
         "`NetCopper::net` against the net to route: both are a NetId",

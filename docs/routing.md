@@ -7,6 +7,75 @@ a week re-discovering them.
 
 Read this before changing anything in `crates/cypcb-autoroute`.
 
+## The router that lays no short
+
+Since 2026-12-19 one run (`route --fast`, `score`, the viewer's `auto_route`)
+uses `LegalStrategy` (`legal.rs`), and `route` routes it first, under the name
+`Keeps Clear`. `PathFinder`, which the rest of this page is about,
+starts from every net laid across every other and bids them apart; what it has
+not settled at the end is a short. This one never lays a path that does not keep
+its distance:
+
+1. Every cell of a 0.1mm grid (coarser on a large board) knows which net's
+   tracks may be centred there, worked out from the exact shape of every pad,
+   track, hole, keepout and edge - once for each track width and clearance the
+   design uses.
+2. A connection is searched for with A*. Where no way is free, it is searched
+   for again across other nets' laid tracks at a price. What is in the way is
+   taken up and put back in the queue, and the cell remembers the fight, so it
+   costs more the next time.
+3. A connection with no way even then is sealed off and left open, and so are
+   its pins; the rest goes on.
+4. The best board seen is kept, its paths are laid again one by one while they
+   get shorter, and each path is measured once more against all the copper
+   before it leaves. One that fails is left out and counted as open.
+
+The checker's findings after `route --fast`, on 2026-12-19, before and after:
+
+| board | shorts | pins on no copper | nets in pieces |
+|---|---|---|---|
+| stm32_breakout | 37 to 0 | 11 to 0 | 3 to 0 |
+| multi_ic | 23 to 0 | 32 to 0 | 5 to 0 |
+| qfp_fanout | 21 to 0 | 15 to 0 | 4 to 0 |
+| esp32_starter | 10 to 0 | 24 to 0 | 2 to 0 |
+| mains-sequencer | 2 to 0 | 77 to 0 | 2 to 0 |
+
+On the 179 KiCad boards this project keeps to read, all together: 115 shorts
+fewer, 50 other clearance rows, 75 pins on no copper, 10 nets in pieces, 31
+holes too near each other, 32 rows at the edge. The shorts that remain on them
+are in the files.
+
+It does not know pours: copper laid across one can cut an island off it, and
+`pour-island` is the one finding that rose, by 38 on those boards. And the
+checker asks the largest clearance of a part's nets round every pad of the part,
+so `mains-sequencer` keeps 57 clearance rows round its relays, with every track
+at least its own class away from every pad
+(`the_mains_board_keeps_each_class_from_the_pads_of_the_others`).
+
+### When the search stops
+
+`cypcb route` ends after `Keeps Clear` when two things hold
+(`generate_until_clean`): every net is joined, and the checker finds no more on
+the board than it finds with the router's copper off it, open pins aside. No
+other variant can then leave fewer findings. Otherwise all nineteen are routed
+and ranked as before, and `--variants` asks for that whatever the first one did.
+
+Being whole is not enough to stop on. Measured on 2026-12-19 on the 153 boards
+that nineteen variants finish inside a minute:
+
+| | boards | all nineteen | now | findings |
+|---|---|---|---|---|
+| the search stopped | 138 | 320 s | 49 s | the same on every board |
+| the search went on | 15 | 177 s | 178 s | the same on every board |
+
+On four of the 15 another variant leaves fewer findings than `Keeps Clear`, 8 in
+all: acid traps, a pad entry and islands of a pour.
+
+What is given up is the rest of the composite. On eight of the 138 another
+variant scored better with the same findings, by 1 to 43 points, and the larger
+part of it is layer balance: a short board laid on one layer is charged for not
+using the other.
+
 ## Every figure measured before 2026-09-25 was taken on a mirror image
 
 Until 2026-09-25 the KiCad reader kept the file's Y, which grows down the

@@ -67,7 +67,7 @@ export class PcbEngine {
         return ret >>> 0;
     }
     /**
-     * Run the built-in A* autorouter on the current board.
+     * Route the current board once, as `cypcb route --fast` does.
      *
      * Clears existing autorouted traces, routes all unrouted nets,
      * applies the results, and rebuilds the spatial index.

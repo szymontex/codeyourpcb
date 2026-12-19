@@ -86,6 +86,20 @@ impl BoardObstacles {
         board
     }
 
+    /// Whether the board has an area that forbids tracks or vias.
+    pub(crate) fn has_keepouts(&self) -> bool {
+        !(self.keepouts.is_empty()
+            && self.via_keepouts.is_empty()
+            && self.outlined_keepouts.is_empty()
+            && self.outlined_via_keepouts.is_empty())
+    }
+
+    /// Whether a disc of `width` at `at` stays out of the areas that forbid
+    /// tracks, and for a via out of the ones that forbid vias too.
+    pub(crate) fn out_of_keepouts(&self, layer: Layer, at: [i64; 2], width: Nm, via: bool) -> bool {
+        keepouts_clear(self, layer, at, at, width, via)
+    }
+
     /// Read the pads, placed vias, drawn traces and keepouts off the board.
     pub fn from_board(world: &mut BoardWorld, library: &FootprintLibrary) -> Self {
         let components: Vec<(Point, f64, String, Option<NetConnections>)> = {

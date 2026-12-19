@@ -2,8 +2,8 @@
 //!
 //! `cargo test -p cypcb-cli --test the_two_ways_to_route_say_which_they_are`
 //!
-//! `route` ranks fifteen cost models and keeps the winner; `score` runs the
-//! shipped defaults once; `route --fast` runs the defaults and says so. All
+//! `route` ranks every cost model and keeps the winner; `score` runs one of
+//! them once; `route --fast` runs the same one and says so. All
 //! three are defensible and the pages said none of it, so two numbers taken
 //! from the same board by two commands looked comparable and were not.
 //!
@@ -48,7 +48,7 @@ fn ranked() -> String {
 fn each_page_says_which_routing_it_does() {
     let route = run(&["route", "--help"]);
     assert!(
-        route.contains("Thirteen variants"),
+        route.contains("Nineteen variants") && ranked() == "19 variants",
         "the search is what makes a run take as long as it does:\n{route}"
     );
     assert!(

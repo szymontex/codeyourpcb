@@ -148,6 +148,13 @@ impl NetPad {
     pub fn distance_to(&self, from: Point, to: Point) -> i64 {
         segment_to_copper_distance([from.x.0, from.y.0], [to.x.0, to.y.0], &self.copper).1
     }
+
+    /// The box the pad's copper fits in, by its two corners.
+    pub fn bounds(&self) -> (Point, Point) {
+        let bounds = self.copper.bounds();
+        let corner = |p: [i64; 2]| Point::new(Nm(p[0]), Nm(p[1]));
+        (corner(bounds.lower()), corner(bounds.upper()))
+    }
 }
 
 /// Every pad of `world` that is on a net, with its copper.

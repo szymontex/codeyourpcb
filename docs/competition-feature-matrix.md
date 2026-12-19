@@ -84,12 +84,70 @@ CodeYourPCB occupies a unique niche: **the only code-first, standalone, browser-
 
 | Feature | CodeYourPCB | atopile | diodeinc/pcb | KiCad | Altium | Allegro | OrCAD | EAGLE | EasyEDA | Flux.ai |
 |---------|:-----------:|:-------:|:------------:|:-----:|:------:|:-------:|:-----:|:-----:|:-------:|:-------:|
-| Built-in autorouter | ✅ In-house A* (FreeRouting optional) | ❌ | ❌ | 🔶 External only | ✅ ActiveRoute | ✅ | ❌ Standard | ✅ | ✅ | ✅ AI auto-layout |
+| Built-in autorouter | ✅ In-house, lays no short (FreeRouting optional) | ❌ | ❌ | 🔶 External only | ✅ ActiveRoute | ✅ | ❌ Standard | ✅ | ✅ | ✅ AI auto-layout |
 | Grid-based pathfinding | ✅ A* with cost model | N/A | N/A | N/A | ✅ | ✅ | N/A | ✅ | ✅ | ✅ ML-based |
 | Signal class awareness | ✅ | N/A | N/A | ✅ Net classes | ✅ Net classes | ✅ ECSets | ✅ | 🔶 | 🔶 | ✅ |
 | Post-route optimization | ✅ Via minimization | N/A | N/A | ❌ | ✅ | ✅ | ❌ | 🔶 | 🔶 | ✅ |
 
 **Parity assessment:** 🚀 Our integrated autorouter is a significant advantage over atopile and diodeinc/pcb (both require manual routing in KiCad). We're competitive with mid-range tools but lack the sophistication of Altium/Allegro constraint-driven routing.
+
+### Measured against Cherry Blossom
+
+[Cherry Blossom](https://www.trycherryblossom.tech) is a browser PCB tool with a
+router of its own (TypeScript, AGPL-3.0). Both routers were given the same four
+KiCad boards with their copper taken off, on the same machine, and both results
+were judged by `cypcb check` on 2026-12-19. Neither laid a short on any of them.
+
+| board | open, `route --fast` | seconds | open, Cherry Blossom | seconds |
+|---|:---:|:---:|:---:|:---:|
+| stm32_breakout | 0 | 6 | 6 | 52 |
+| qfp_fanout | 0 | 7 | 14 | 58 |
+| mcu_board | 0 | 1 | 0 | 17 |
+| multi_ic | 0 | 28 | 10 | 47 |
+
+`multi_ic` is not like for like: it was routed to 0.1 mm rules here and to
+0.127 mm there. The router here is of our own design and shares no code with
+theirs.
+
+### Measured against Kelvin
+
+[Kelvin](https://github.com/hridaya423/kelvin) 0.2.0 is an editor for KiCad 10
+projects in Rust, a port of KiCad under GPL-3.0. Its code was neither read nor
+used here. Both routers were given the same ten KiCad boards with their tracks
+and vias taken off, Kelvin with `--retry --max-seconds 300` and a project file
+with the widths and clearances `route --fast` uses. The judge is KiCad itself:
+`kicad-cli pcb drc --refill-zones` 10.0.6, on 2026-12-19.
+
+| board | connections | open, `route --fast` | open, Kelvin |
+|---|:---:|:---:|:---:|
+| ecc83-pp | 14 | 0 | 0 |
+| mcu_board | 37 | 0 | 0 |
+| shift_driver | 101 | 0 | 0 |
+| qfp_fanout | 90 | 0 | 14 |
+| stm32_breakout | 98 | 0 | 10 |
+| multi_ic | 179 | 0 | 21 |
+| sonde xilinx | 48 | 0 | 1 |
+| pic_programmer | 86 | 2 | 3 |
+| multichannel_mixer | 177 | 3 | 10 |
+| StickHub | 133 | 24 | 21 |
+
+`multi_ic` is not like for like: the vias laid here are smaller than the project
+file allowed Kelvin. Neither router laid a short between two nets.
+
+Where Kelvin is ahead:
+
+- **Pours.** It fills them again after it has routed. Here a track can cut a
+  pour, and the pins the pour fed are open once it is filled again: 26 of the
+  29 connections above are on a net with a pour. KiCad also finds 9 starved
+  thermal reliefs on these boards and 1 on Kelvin's.
+- **What a file says about clearance.** Three rows on `pic_programmer` are a
+  footprint's own clearance of 0.25 mm, and one on `sonde xilinx` is a text on
+  the copper layer. Neither is known here.
+- **The speed of the check.** Their table gives 2.68 s for `vme-wren`; `cypcb
+  check` takes 44 s, with other rules and on another machine.
+- Everything an editor has: schematic, simulation, 3D, importers for eleven
+  other formats, differential pairs and length tuning in the router.
+
 
 ---
 
