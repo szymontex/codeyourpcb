@@ -303,17 +303,20 @@ pub fn cut_all(mut pieces: Vec<Vec<Point>>, obstacles: &[Rect], clearance: Nm) -
     pieces
 }
 
+/// Whether two rectangles share no area. Touching edges share none.
+fn boxes_apart(a: Rect, b: Rect) -> bool {
+    a.max.x.0 <= b.min.x.0
+        || b.max.x.0 <= a.min.x.0
+        || a.max.y.0 <= b.min.y.0
+        || b.max.y.0 <= a.min.y.0
+}
+
 /// Every piece with the rectangle taken out of it.
 pub fn cut_pieces(pieces: Vec<Vec<Point>>, hole: Rect) -> Vec<Vec<Point>> {
     let mut next = Vec::with_capacity(pieces.len() + 3);
     for piece in pieces {
-        let bounds = shape_bounds(&piece);
         // A piece whose box misses the hole is not touched, which is most of them.
-        if bounds.max.x.0 <= hole.min.x.0
-            || hole.max.x.0 <= bounds.min.x.0
-            || bounds.max.y.0 <= hole.min.y.0
-            || hole.max.y.0 <= bounds.min.y.0
-        {
+        if boxes_apart(shape_bounds(&piece), hole) {
             next.push(piece);
         } else {
             next.extend(cut_box(&piece, hole));
@@ -405,10 +408,19 @@ pub fn grown_piece(piece: &[Point], gap: Nm) -> Vec<Point> {
 
 /// Every piece with the convex polygon taken out of it.
 pub fn cut_pieces_by(pieces: Vec<Vec<Point>>, hole: &[Point]) -> Vec<Vec<Point>> {
-    pieces
-        .into_iter()
-        .flat_map(|piece| cut_convex(&piece, hole))
-        .collect()
+    if hole.is_empty() {
+        return pieces;
+    }
+    let around = shape_bounds(hole);
+    let mut next = Vec::with_capacity(pieces.len() + hole.len());
+    for piece in pieces {
+        if boxes_apart(shape_bounds(&piece), around) {
+            next.push(piece);
+        } else {
+            next.extend(cut_convex(&piece, hole));
+        }
+    }
+    next
 }
 
 /// Whether two convex pieces share a point. Touching counts, at an edge or at

@@ -430,7 +430,8 @@ pub fn fill_outlined_zone(
 ) -> FilledPour {
     use cypcb_core::pour_shape;
 
-    let (obstacles, own_pads) = copper_on_layer(world, library, layer, zone.net);
+    let (Foreign { boxes, slanted }, own_pads) = copper_in_the_way(world, library, layer, zone.net);
+    let obstacles = boxes;
 
     let mut shapes = pour_shape::fill_ring(outline.corners(), &obstacles, options.clearance);
     for pad in &own_pads {
@@ -452,7 +453,8 @@ pub fn fill_outlined_zone(
     // The rule areas that keep a pour out, and the ground of pours that come
     // before it, taken out of the plane and its bridges alike.
     let given_up = given_up(world, zone, Some(outline), options.clearance);
-    let cuts = pour_cuts(world, layer);
+    let mut cuts = pour_cuts(world, layer);
+    cuts.extend(slanted.iter().filter_map(|s| s.grown(options.clearance)));
     for cut in cuts.iter().chain(given_up.on(layer)) {
         shapes = pour_shape::cut_pieces_by(shapes, cut);
         spoke_shapes = pour_shape::cut_pieces_by(spoke_shapes, cut);
@@ -483,7 +485,12 @@ pub fn fill_zone(
     hatch: Option<Hatch>,
     options: &PourOptions,
 ) -> FilledPour {
-    let (obstacles, own_pads) = copper_on_layer(world, library, layer, zone.net);
+    let (Foreign { boxes, slanted }, own_pads) = copper_in_the_way(world, library, layer, zone.net);
+    let obstacles = boxes;
+    let slanted: Vec<Vec<Point>> = slanted
+        .iter()
+        .filter_map(|s| s.grown(options.clearance))
+        .collect();
 
     // The clearance applies to the foreign copper only. A pad on the pour's own
     // net is cut with the thermal gap instead and then bridged, so the joint
@@ -523,6 +530,7 @@ pub fn fill_zone(
     let (square, slanted): (Vec<Vec<Point>>, Vec<Vec<Point>>) = pour_cuts(world, layer)
         .into_iter()
         .chain(given_up.on(layer).cloned())
+        .chain(slanted)
         .partition(|cut| as_rect(cut).is_some());
     for hole in square.iter().filter_map(|cut| as_rect(cut)) {
         pieces = pieces
@@ -634,8 +642,58 @@ fn hatched(pieces: &[Rect], hatch: Hatch) -> Vec<Rect> {
     out
 }
 
+/// Copper of another net that a pour goes round.
+#[derive(Default)]
+struct Foreign {
+    /// What sits square to the axes, and what is round, as its box.
+    boxes: Vec<Rect>,
+    /// What does not. The box of a track at a slant is a square as long as the
+    /// track is: cut by that, a pour loses copper no track is near.
+    slanted: Vec<Slanted>,
+}
+
+/// A rectangle at a slant: its middle line and what it is to either side of
+/// that line. A track runs past the ends of its line as far as to its sides,
+/// as the box of a straight one does.
+struct Slanted {
+    from: Point,
+    to: Point,
+    half_width: Nm,
+    past: Nm,
+}
+
+impl Slanted {
+    /// The rectangle with `gap` more on every side, or `None` when it has no
+    /// length.
+    fn grown(&self, gap: Nm) -> Option<Vec<Point>> {
+        let (dx, dy) = (
+            (self.to.x.0 - self.from.x.0) as f64,
+            (self.to.y.0 - self.from.y.0) as f64,
+        );
+        let length = dx.hypot(dy);
+        if length == 0.0 {
+            return None;
+        }
+        let past = (self.past.0 + gap.0) as f64 / length;
+        let by = |p: Point, share: f64| {
+            let out = |v: f64| if v < 0.0 { v.floor() } else { v.ceil() } as i64;
+            Point::new(Nm(p.x.0 + out(dx * share)), Nm(p.y.0 + out(dy * share)))
+        };
+        cypcb_core::pour_shape::segment_band(
+            by(self.from, -past),
+            by(self.to, past),
+            Nm(self.half_width.0 + gap.0),
+        )
+    }
+
+    fn bounds(&self) -> Rect {
+        let ring = self.grown(Nm::ZERO).unwrap_or_else(|| vec![self.from]);
+        cypcb_core::pour_shape::shape_bounds(&ring)
+    }
+}
+
 /// Every piece of copper on this layer that a pour on `pour_net` must keep away
-/// from, and separately the pads it is meant to reach.
+/// from, and separately the pads it is meant to reach, each as its box.
 ///
 /// Copper on the pour's own net is left out of the first list: the pour is that
 /// net, and keeping clear of it would leave the plane unconnected to the thing
@@ -646,11 +704,27 @@ pub fn copper_on_layer(
     layer: Layer,
     pour_net: Option<NetId>,
 ) -> (Vec<Rect>, Vec<Rect>) {
+    let (foreign, own) = copper_in_the_way(world, library, layer, pour_net);
+    let mut boxes = foreign.boxes;
+    boxes.extend(foreign.slanted.iter().map(Slanted::bounds));
+    (boxes, own)
+}
+
+/// The same, with what stands at a slant as it stands.
+fn copper_in_the_way(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    pour_net: Option<NetId>,
+) -> (Foreign, Vec<Rect>) {
     use crate::components::{
-        place_box, place_pad, FootprintRef, NetConnections, Position, Rotation,
+        place_box, place_pad, FootprintRef, NetConnections, PadShape, Position, Rotation,
     };
 
-    let mut boxes = Vec::new();
+    let Foreign {
+        mut boxes,
+        mut slanted,
+    } = Foreign::default();
     let mut own = Vec::new();
 
     /// A placed part as this function needs it: where it is, how it is turned,
@@ -692,20 +766,35 @@ pub fn copper_on_layer(
             let is_own = pad_net.is_some() && pad_net == pour_net;
 
             let (half_w, half_h) = (pad.size.0 .0 / 2, pad.size.1 .0 / 2);
-            let box_ = place_box(
-                place_pad(position, pad.position, rotation),
-                Rect {
-                    min: Point::new(Nm(-half_w), Nm(-half_h)),
-                    max: Point::new(Nm(half_w), Nm(half_h)),
-                },
-                // The pad turns about its own centre by its part's turn and
-                // its own together.
-                Rotation(rotation.0 + pad.rotation.0),
-            );
+            let centre = place_pad(position, pad.position, rotation);
+            let rect = Rect {
+                min: Point::new(Nm(-half_w), Nm(-half_h)),
+                max: Point::new(Nm(half_w), Nm(half_h)),
+            };
+            // The pad turns about its own centre by its part's turn and its
+            // own together, and a round one is the same however it is turned.
+            let turn = match pad.shape {
+                PadShape::Circle => Rotation(0),
+                _ => Rotation(rotation.0 + pad.rotation.0),
+            };
             if is_own {
-                own.push(box_);
+                own.push(place_box(centre, rect, turn));
+            } else if turn.0.rem_euclid(90_000) == 0 {
+                boxes.push(place_box(centre, rect, turn));
             } else {
-                boxes.push(box_);
+                // Its middle line along the longer side.
+                let (half_long, half_short) = (half_w.max(half_h), half_w.min(half_h));
+                let end = if half_w >= half_h {
+                    Point::new(Nm(half_long), Nm(0))
+                } else {
+                    Point::new(Nm(0), Nm(half_long))
+                };
+                slanted.push(Slanted {
+                    from: place_pad(centre, Point::new(Nm(-end.x.0), Nm(-end.y.0)), turn),
+                    to: place_pad(centre, end, turn),
+                    half_width: Nm(half_short),
+                    past: Nm::ZERO,
+                });
             }
         }
     }
@@ -724,6 +813,16 @@ pub fn copper_on_layer(
         }
         for (segment, width) in trace.strokes() {
             let half = width.0 / 2;
+            let (start, end) = (segment.start, segment.end);
+            if start.x != end.x && start.y != end.y {
+                slanted.push(Slanted {
+                    from: start,
+                    to: end,
+                    half_width: Nm(half),
+                    past: Nm(half),
+                });
+                continue;
+            }
             boxes.push(Rect {
                 min: Point::new(
                     Nm(segment.start.x.0.min(segment.end.x.0) - half),
@@ -755,7 +854,7 @@ pub fn copper_on_layer(
         });
     }
 
-    (boxes, own)
+    (Foreign { boxes, slanted }, own)
 }
 
 #[cfg(test)]
