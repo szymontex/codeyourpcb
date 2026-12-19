@@ -115,25 +115,11 @@ impl DrcRule for ClearanceRule {
         let pad_map: HashMap<u32, Vec<PadBox>> = component_pads(world);
 
         // Pre-collect trace data for refined segment distance checking.
-        // Each trace entity maps to (half_width, segments) for exact distance.
         let trace_map: HashMap<u32, TraceData> = {
             let ecs = world.ecs_mut();
             in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
                 .into_iter()
-                .map(|(e, t)| {
-                    let segs: Vec<([i64; 2], [i64; 2])> = t
-                        .segments
-                        .iter()
-                        .map(|s| ([s.start.x.0, s.start.y.0], [s.end.x.0, s.end.y.0]))
-                        .collect();
-                    (
-                        e.index(),
-                        TraceData {
-                            half_width: t.width.0 / 2,
-                            segments: segs,
-                        },
-                    )
-                })
+                .map(|(e, t)| (e.index(), TraceData::of(t)))
                 .collect()
         };
 
@@ -326,7 +312,7 @@ impl DrcRule for ClearanceRule {
                 // still be one place: the width of the trace copper that makes
                 // them. See `one_row_per_place`.
                 let reach =
-                    trace_a.map_or(0, |t| t.half_width) + trace_b.map_or(0, |t| t.half_width);
+                    trace_a.map_or(0, TraceData::widest) + trace_b.map_or(0, TraceData::widest);
 
                 // The pair's requirement is the strictest thing either side
                 // asked for, never below the fab floor.
@@ -382,8 +368,8 @@ impl DrcRule for ClearanceRule {
                             };
                         let mut measured: Vec<Measured> = Vec::new();
                         if let Some(trace) = other_trace {
-                            let limit = required.0 + trace.half_width;
                             for seg in &trace.segments {
+                                let limit = required.0 + seg.half_width;
                                 let s = lower_end_first(seg);
                                 let (at, d) = poly.to_segment(s.0, s.1);
                                 if d >= limit {
@@ -393,7 +379,7 @@ impl DrcRule for ClearanceRule {
                                 let here = [at.x.0, at.y.0];
                                 measured.push((
                                     at,
-                                    (d - trace.half_width).max(0),
+                                    (d - seg.half_width).max(0),
                                     [run, (here, here)],
                                     None,
                                 ));
@@ -456,10 +442,10 @@ impl DrcRule for ClearanceRule {
                         (Some(ta), Some(tb)) => {
                             let (first, second) =
                                 if side_a <= side_b { (ta, tb) } else { (tb, ta) };
-                            let limit = required.0 + ta.half_width + tb.half_width;
                             segment_pairs(first, second)
                                 .into_iter()
-                                .map(|(s, t, at, seg_dist)| {
+                                .map(|(s, t, at, seg_dist, copper)| {
+                                    let limit = required.0 + copper;
                                     let pieces = if seg_dist < limit {
                                         [
                                             stretch(s, limit, |p| {
@@ -472,64 +458,39 @@ impl DrcRule for ClearanceRule {
                                     } else {
                                         [(s.0, s.0); 2]
                                     };
-                                    (
-                                        at,
-                                        (seg_dist - ta.half_width - tb.half_width).max(0),
-                                        pieces,
-                                        None,
-                                    )
+                                    (at, (seg_dist - copper).max(0), pieces, None)
                                 })
                                 .collect()
                         }
                         // One is a trace, the other is a via or a component
-                        (Some(t), None) => {
-                            let measured = match copper_of(b_idx, entry.layer_mask, net_a) {
-                                Some(pads) if pads.is_empty() => {
-                                    no_copper_in_reach = true;
-                                    Vec::new()
-                                }
-                                Some(pads) => per_segment_to_copper(
-                                    t,
-                                    &copper_of_pads(&pads),
-                                    required.0 + t.half_width,
-                                ),
-                                None => per_segment_to_copper(
-                                    t,
-                                    &[&shape_of(b_idx, &candidate.envelope)],
-                                    required.0 + t.half_width,
-                                ),
-                            };
-                            measured
-                                .into_iter()
-                                .map(|(at, seg_dist, pieces, pad)| {
-                                    (at, (seg_dist - t.half_width).max(0), pieces, pad)
-                                })
-                                .collect()
-                        }
-                        (None, Some(t)) => {
-                            let measured = match copper_of(a_idx, candidate.layer_mask, net_b) {
-                                Some(pads) if pads.is_empty() => {
-                                    no_copper_in_reach = true;
-                                    Vec::new()
-                                }
-                                Some(pads) => per_segment_to_copper(
-                                    t,
-                                    &copper_of_pads(&pads),
-                                    required.0 + t.half_width,
-                                ),
-                                None => per_segment_to_copper(
-                                    t,
-                                    &[&shape_of(a_idx, &entry.envelope)],
-                                    required.0 + t.half_width,
-                                ),
-                            };
-                            measured
-                                .into_iter()
-                                .map(|(at, seg_dist, pieces, pad)| {
-                                    (at, (seg_dist - t.half_width).max(0), pieces, pad)
-                                })
-                                .collect()
-                        }
+                        (Some(t), None) => match copper_of(b_idx, entry.layer_mask, net_a) {
+                            Some(pads) if pads.is_empty() => {
+                                no_copper_in_reach = true;
+                                Vec::new()
+                            }
+                            Some(pads) => {
+                                per_segment_to_copper(t, &copper_of_pads(&pads), required.0)
+                            }
+                            None => per_segment_to_copper(
+                                t,
+                                &[&shape_of(b_idx, &candidate.envelope)],
+                                required.0,
+                            ),
+                        },
+                        (None, Some(t)) => match copper_of(a_idx, candidate.layer_mask, net_b) {
+                            Some(pads) if pads.is_empty() => {
+                                no_copper_in_reach = true;
+                                Vec::new()
+                            }
+                            Some(pads) => {
+                                per_segment_to_copper(t, &copper_of_pads(&pads), required.0)
+                            }
+                            None => per_segment_to_copper(
+                                t,
+                                &[&shape_of(a_idx, &entry.envelope)],
+                                required.0,
+                            ),
+                        },
                         // Neither is a trace: vias and pads. A component stands for
                         // its pads, a via for its disc, anything else for its own
                         // box. A via leaves out the pads on its own net, as a trace
@@ -1129,9 +1090,16 @@ pub(crate) fn copper_distance(a: &Copper, b: &Copper) -> i64 {
     (cores - a.radius - b.radius).max(0)
 }
 
-/// Closest approach from trace centrelines to a piece of copper.
-pub(crate) fn trace_to_copper_distance(trace: &TraceData, copper: &Copper) -> (Point, i64) {
-    let (at, distance) = trace_to_core_distance(trace, copper);
+/// Closest approach from a segment's centreline to a piece of copper.
+///
+/// A segment with its middle or an end in the core meets it, and the point
+/// that does is where to report it; any other is measured to the core's sides.
+pub(crate) fn segment_to_copper_distance(
+    from: [i64; 2],
+    to: [i64; 2],
+    copper: &Copper,
+) -> (Point, i64) {
+    let (at, distance) = copper.core_to_segment(from, to);
     (at, distance.saturating_sub(copper.radius).max(0))
 }
 
@@ -1201,20 +1169,7 @@ impl EntryCopper {
             .collect();
         let traces = in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
             .into_iter()
-            .map(|(e, t)| {
-                let segments = t
-                    .segments
-                    .iter()
-                    .map(|s| ([s.start.x.0, s.start.y.0], [s.end.x.0, s.end.y.0]))
-                    .collect();
-                (
-                    e.index(),
-                    TraceData {
-                        half_width: t.width.0 / 2,
-                        segments,
-                    },
-                )
-            })
+            .map(|(e, t)| (e.index(), TraceData::of(t)))
             .collect();
         EntryCopper {
             pads,
@@ -1247,21 +1202,21 @@ impl EntryCopper {
             // One entry per segment, each the segment's box grown by half the
             // width, which is how the index is built; the segments whose grown
             // box this is are the copper this entry stands for.
-            let radius = trace.half_width;
             let own: Vec<Piece> = trace
                 .segments
                 .iter()
-                .filter(|(from, to)| {
+                .filter(|seg| {
+                    let (from, to, radius) = (seg.from, seg.to, seg.half_width);
                     let grown = AABB::from_corners(
                         [from[0].min(to[0]) - radius, from[1].min(to[1]) - radius],
                         [from[0].max(to[0]) + radius, from[1].max(to[1]) + radius],
                     );
                     grown == entry.envelope
                 })
-                .map(|(from, to)| Piece::Stroke {
-                    from: *from,
-                    to: *to,
-                    radius,
+                .map(|seg| Piece::Stroke {
+                    from: seg.from,
+                    to: seg.to,
+                    radius: seg.half_width,
                 })
                 .collect();
             if !own.is_empty() {
@@ -1369,10 +1324,38 @@ fn aabb_center(aabb: &AABB<[i64; 2]>) -> Point {
 
 /// Pre-collected trace data for clearance checking.
 pub(crate) struct TraceData {
-    /// Half of the trace width in nanometers.
+    pub(crate) segments: Vec<TraceLine>,
+}
+
+/// One segment of a trace: its centreline and half the width it runs at.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct TraceLine {
+    pub(crate) from: [i64; 2],
+    pub(crate) to: [i64; 2],
     pub(crate) half_width: i64,
-    /// Segments as ([start_x, start_y], [end_x, end_y]).
-    pub(crate) segments: Vec<([i64; 2], [i64; 2])>,
+}
+
+impl TraceData {
+    pub(crate) fn of(trace: &Trace) -> Self {
+        let segments = trace
+            .strokes()
+            .map(|(segment, width)| TraceLine {
+                from: [segment.start.x.0, segment.start.y.0],
+                to: [segment.end.x.0, segment.end.y.0],
+                half_width: width.0 / 2,
+            })
+            .collect();
+        TraceData { segments }
+    }
+
+    /// Half the width of its widest segment.
+    fn widest(&self) -> i64 {
+        self.segments
+            .iter()
+            .map(|segment| segment.half_width)
+            .max()
+            .unwrap_or(0)
+    }
 }
 
 /// Minimum distance between two line segments.
@@ -1525,14 +1508,20 @@ pub(crate) fn point_to_segment_distance(p: [i64; 2], s1: [i64; 2], s2: [i64; 2])
 /// each segment from its lower end, so a gap between two
 /// parallel segments is reported at the same point whichever trace the loop
 /// happened to hold and whichever way the file wrote the segment.
-fn segment_pairs(first: &TraceData, second: &TraceData) -> Vec<(Stretch, Stretch, Point, i64)> {
+///
+/// The last figure is the copper between the two centrelines: half of each
+/// segment's own width.
+fn segment_pairs(
+    first: &TraceData,
+    second: &TraceData,
+) -> Vec<(Stretch, Stretch, Point, i64, i64)> {
     let mut out = Vec::with_capacity(first.segments.len() * second.segments.len());
-    for s in &first.segments {
-        let s = lower_end_first(s);
-        for t in &second.segments {
-            let t = lower_end_first(t);
+    for one in &first.segments {
+        let s = lower_end_first(one);
+        for other in &second.segments {
+            let t = lower_end_first(other);
             let (at, distance) = segment_closest(s.0, s.1, t.0, t.1);
-            out.push((s, t, at, distance));
+            out.push((s, t, at, distance, one.half_width + other.half_width));
         }
     }
     out
@@ -1543,37 +1532,36 @@ fn segment_pairs(first: &TraceData, second: &TraceData) -> Vec<(Stretch, Stretch
 /// pad's edge reported the gap at whichever end it was written from:
 /// `PA14` against U1 on `multi_ic` came out at one end of the pad's edge one
 /// way and at the other end the other way.
-fn lower_end_first(segment: &([i64; 2], [i64; 2])) -> ([i64; 2], [i64; 2]) {
-    if segment.0 <= segment.1 {
-        *segment
+fn lower_end_first(segment: &TraceLine) -> Stretch {
+    if segment.from <= segment.to {
+        (segment.from, segment.to)
     } else {
-        (segment.1, segment.0)
+        (segment.to, segment.from)
     }
 }
 
-/// Every segment of `trace` against every piece of copper it comes nearer than
-/// `limit` to, with the stretch of the segment that is that near.
+/// Every segment of `trace` against every piece of copper its own copper comes
+/// nearer than `required` to, with the gap and the stretch of the segment that
+/// is that near.
 ///
 /// Every piece, not the nearest one. A segment running past two pads of a
 /// connector too close to both is two gaps, and measured against its nearest
 /// pad only it reported one - until a vertex in the middle of it split the
 /// segment in two, and each half found its own pad: `CC1` against J1 on
 /// `esp32_starter`, one row whole and two in halves.
-fn per_segment_to_copper(trace: &TraceData, copper: &[&Copper], limit: i64) -> Vec<Measured> {
+fn per_segment_to_copper(trace: &TraceData, copper: &[&Copper], required: i64) -> Vec<Measured> {
     let mut out = Vec::new();
     for seg in &trace.segments {
         let s = lower_end_first(seg);
-        let one = TraceData {
-            half_width: trace.half_width,
-            segments: vec![s],
-        };
+        let limit = required + seg.half_width;
         for piece in copper {
-            let (at, distance) = trace_to_copper_distance(&one, piece);
+            let (at, distance) = segment_to_copper_distance(s.0, s.1, piece);
             if distance >= limit {
                 continue;
             }
             let run = stretch(s, limit, |p| copper_distance(&Copper::circle(p, 0), piece));
-            out.push((at, distance, [run; 2], Some(piece.core.lower())));
+            let gap = (distance - seg.half_width).max(0);
+            out.push((at, gap, [run; 2], Some(piece.core.lower())));
         }
     }
     out
@@ -1695,21 +1683,6 @@ impl Polygon {
             })
             .collect()
     }
-}
-
-/// Minimum distance from trace centrelines to the core of a piece of copper.
-///
-/// A segment with its middle or an end in the core meets it, and the point
-/// that does is where to report it; any other is measured to the core's sides.
-pub(crate) fn trace_to_core_distance(trace: &TraceData, copper: &Copper) -> (Point, i64) {
-    let mut best = (Point::ORIGIN, i64::MAX);
-    for (from, to) in &trace.segments {
-        let found = copper.core_to_segment(*from, *to);
-        if found.1 < best.1 {
-            best = found;
-        }
-    }
-    best
 }
 
 #[cfg(test)]

@@ -243,7 +243,7 @@ pub fn teardrops_of(
             continue;
         };
         let mask = trace.layer.to_copper_mask();
-        for segment in &trace.segments {
+        for (segment, width) in trace.strokes() {
             // Both ends of every segment, as the Gerber writer always took them.
             for (end, toward) in [(segment.start, segment.end), (segment.end, segment.start)] {
                 for (pad_mask, centre, radius, part, number) in &pads {
@@ -255,7 +255,7 @@ pub fn teardrops_of(
                     if dx * dx + dy * dy > (radius.0 as f64) * (radius.0 as f64) {
                         continue;
                     }
-                    if let Some(shape) = teardrop(*centre, *radius, toward, trace.width, ratios) {
+                    if let Some(shape) = teardrop(*centre, *radius, toward, width, ratios) {
                         found.push((
                             TeardropCopper {
                                 outline: shape.to_vec(),

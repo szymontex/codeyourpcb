@@ -27,7 +27,7 @@ use crate::in_build_order;
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
-use crate::components::trace::{Trace, Via};
+use crate::components::trace::{Trace, TraceSegment, Via};
 use crate::components::Layer;
 use crate::world::BoardWorld;
 
@@ -259,6 +259,43 @@ pub fn routed_traces_as_dsl(world: &mut BoardWorld) -> String {
     traces_as_dsl_filtered(world, true)
 }
 
+/// A trace as the blocks the language can write it in: one `width` each.
+///
+/// A net of a KiCad board runs at several widths on one layer, and a block
+/// states one. Written as one block, every segment came back at the width of
+/// the first. A declared neck is not a second width: the block states the neck
+/// and the thin copper is drawn from that when the file is read.
+fn one_per_width(trace: Trace, neck: Option<cypcb_core::Nm>) -> Vec<Trace> {
+    let widths: Vec<cypcb_core::Nm> = trace.widths(neck).into_iter().map(|(w, _)| w).collect();
+    // The neck goes with the copper it is a neck in: the trace's own width, or
+    // the first there is when every segment states another.
+    let Some(home) = widths
+        .iter()
+        .find(|width| **width == trace.width)
+        .or(widths.first())
+        .copied()
+    else {
+        return vec![trace];
+    };
+    if widths == [trace.width] {
+        return vec![trace];
+    }
+    widths
+        .into_iter()
+        .map(|width| Trace {
+            width,
+            segments: trace
+                .strokes()
+                .filter(|(segment, of)| {
+                    *of == width || (width == home && neck.is_some() && segment.width == neck)
+                })
+                .map(|(segment, _)| TraceSegment::new(segment.start, segment.end))
+                .collect(),
+            ..trace.clone()
+        })
+        .collect()
+}
+
 fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
     // Collect all traces grouped by net name
     // The neck comes with the trace. It is a separate component, and reading
@@ -287,6 +324,17 @@ fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
         .map(|(trace, neck, curve)| (trace.clone(), neck.copied(), curve.copied()))
         .collect()
     };
+    let trace_data: Vec<WrittenTrace> = trace_data
+        .into_iter()
+        .flat_map(|(trace, neck, curve)| {
+            let declared = neck
+                .or_else(|| world.net_constraints(trace.net_id?)?.neck)
+                .map(|neck| neck.width);
+            one_per_width(trace, declared)
+                .into_iter()
+                .map(move |part| (part, neck, curve))
+        })
+        .collect();
 
     // Collect all vias grouped by net name, except the ones a stitched pour
     // produced: those are what its `stitch` line means, and writing them back

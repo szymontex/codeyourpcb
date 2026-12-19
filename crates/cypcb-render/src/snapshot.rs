@@ -579,6 +579,9 @@ pub struct TraceSegmentInfo {
     pub end_x: f64,
     /// End Y coordinate in nanometers.
     pub end_y: f64,
+    /// The width this segment runs at, when it is not the trace's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width: Option<f64>,
 }
 
 /// The curve a run of copper was drawn as, for a renderer that can draw one.
@@ -817,12 +820,14 @@ mod tests {
                     start_y: 0.0,
                     end_x: 10_000_000.0,
                     end_y: 0.0,
+                    width: None,
                 },
                 TraceSegmentInfo {
                     start_x: 10_000_000.0,
                     start_y: 0.0,
                     end_x: 10_000_000.0,
                     end_y: 5_000_000.0,
+                    width: None,
                 },
             ],
             width: 200_000.0, // 0.2mm
@@ -900,6 +905,7 @@ mod tests {
                     start_y: 5_000_000.0,
                     end_x: 25_000_000.0,
                     end_y: 5_000_000.0,
+                    width: None,
                 }],
                 width: 250_000.0,
                 layer: "Top".to_string(),

@@ -35,6 +35,7 @@ import {
 import { dropAt, flexRegions, substrateSlabs } from './flex-regions';
 import { fetch3DModelByUuid } from './jlcpcb';
 import { parseEasyEdaOBJ } from './easyeda-obj-parser';
+import { byWidth } from './trace-width';
 
 /** Component body height for SMD parts in mm */
 const SMD_HEIGHT_MM = 1.2;
@@ -870,7 +871,7 @@ export class Renderer3D {
       }
     }
 
-    for (const trace of traces) {
+    for (const trace of traces.flatMap(byWidth)) {
       const widthMm = trace.width * NM_TO_MM;
       const halfW = widthMm / 2;
       const innerIndex = innerLayerIndex(trace.layer) ?? -1;

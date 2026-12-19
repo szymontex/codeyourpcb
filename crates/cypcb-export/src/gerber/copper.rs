@@ -234,15 +234,6 @@ fn export_traces(
             continue;
         }
 
-        // Get or create circular aperture for trace width
-        let aperture_shape = ApertureShape::Circle {
-            diameter: trace.width.0,
-        };
-        let dcode = apertures.get_or_create(aperture_shape);
-
-        // Select aperture
-        output.push_str(&format!("D{}*\n", dcode));
-
         // Move to start of first segment
         // Lift the pen wherever the segments stop joining.
         //
@@ -252,8 +243,20 @@ fn export_traces(
         // from the end of one branch to the start of the next - copper nobody
         // routed, across whatever lies between. The DSL writer had the same
         // defect; this is the copy that reaches the board house.
+        //
+        // And change the aperture wherever the width does. Until 2026-12-19
+        // the trace's own width was selected once and every segment drawn
+        // with it, so a neck reached the fabricator at full width and a KiCad
+        // net at the width of its first segment.
         let mut pen: Option<cypcb_core::Point> = None;
-        for segment in &trace.segments {
+        let mut aperture: Option<cypcb_core::Nm> = None;
+        for (segment, width) in trace.strokes() {
+            if aperture != Some(width) {
+                let dcode = apertures.get_or_create(ApertureShape::Circle { diameter: width.0 });
+                output.push_str(&format!("D{dcode}*\n"));
+                aperture = Some(width);
+                pen = None;
+            }
             if pen != Some(segment.start) {
                 let x = nm_to_gerber(segment.start.x.0, format);
                 let y = nm_to_gerber(segment.start.y.0, format);

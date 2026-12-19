@@ -19,9 +19,7 @@ use cypcb_world::BoardWorld;
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
 
-use super::clearance::{
-    copper_distance, pad_copper, trace_to_copper_distance, Copper, Polygon, TraceData,
-};
+use super::clearance::{copper_distance, pad_copper, segment_to_copper_distance, Copper, Polygon};
 use super::{layer_bit, rotate_point, DrcRule};
 
 /// Rule for pins a net names and no copper reaches.
@@ -142,21 +140,13 @@ impl NetPad {
     /// Whether a trace of `half_width` from `from` to `to` touches the pad,
     /// as `UnroutedPinRule` measures it. The layer is the caller's question.
     pub fn touched_by(&self, from: Point, to: Point, half_width: i64) -> bool {
-        let trace = TraceData {
-            half_width,
-            segments: vec![([from.x.0, from.y.0], [to.x.0, to.y.0])],
-        };
-        trace_to_copper_distance(&trace, &self.copper).1 <= half_width
+        self.distance_to(from, to) <= half_width
     }
 
     /// How far the centre line from `from` to `to` is from the pad's copper,
     /// zero when it reaches into it.
     pub fn distance_to(&self, from: Point, to: Point) -> i64 {
-        let trace = TraceData {
-            half_width: 0,
-            segments: vec![([from.x.0, from.y.0], [to.x.0, to.y.0])],
-        };
-        trace_to_copper_distance(&trace, &self.copper).1
+        segment_to_copper_distance([from.x.0, from.y.0], [to.x.0, to.y.0], &self.copper).1
     }
 }
 
@@ -275,20 +265,12 @@ fn copper_reaches(
             Some(bit) if mask & bit != 0 => {}
             _ => continue,
         }
-        let data = TraceData {
-            half_width: trace.width.0 / 2,
-            segments: trace
-                .segments
-                .iter()
-                .map(|segment| {
-                    (
-                        [segment.start.x.0, segment.start.y.0],
-                        [segment.end.x.0, segment.end.y.0],
-                    )
-                })
-                .collect(),
-        };
-        if trace_to_copper_distance(&data, copper).1 <= data.half_width {
+        let touches = trace.strokes().any(|(segment, width)| {
+            let from = [segment.start.x.0, segment.start.y.0];
+            let to = [segment.end.x.0, segment.end.y.0];
+            segment_to_copper_distance(from, to, copper).1 <= width.0 / 2
+        });
+        if touches {
             return true;
         }
     }

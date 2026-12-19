@@ -10,7 +10,7 @@
 //! inner layers do not, so which layer a trace is on changes the answer.
 
 use cypcb_core::{Nm, Point};
-use cypcb_world::components::trace::Trace;
+use cypcb_world::components::trace::{Trace, TraceNeck};
 use cypcb_world::components::NetId;
 use cypcb_world::in_build_order;
 use cypcb_world::{BoardWorld, Layer};
@@ -32,17 +32,20 @@ impl DrcRule for TraceCurrentRule {
         // Collect first: the constraint lookup borrows the world immutably and
         // the query holds it mutably.
         let traces: Vec<(bevy_ecs::entity::Entity, NetId, Layer, Nm, Point)> = {
+            // The narrowest copper carries the same current as the rest. A
+            // declared neck is left to `NeckDownRule`, which bounds its run.
+            let net_neck = super::net_necks(world);
             let ecs = world.ecs_mut();
-            in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
+            in_build_order::<(bevy_ecs::entity::Entity, &Trace, Option<&TraceNeck>)>(ecs)
                 .into_iter()
-                .filter_map(|(entity, trace)| {
-                    Some((
-                        entity,
-                        trace.net_id?,
-                        trace.layer,
-                        trace.width,
-                        midpoint(trace)?,
-                    ))
+                .filter_map(|(entity, trace, own)| {
+                    let neck = super::neck_width(trace, own, &net_neck);
+                    let (width, at) = trace
+                        .widths(neck)
+                        .into_iter()
+                        .min_by_key(|(width, _)| *width)?;
+                    let at = at.or_else(|| midpoint(trace))?;
+                    Some((entity, trace.net_id?, trace.layer, width, at))
                 })
                 .collect()
         };

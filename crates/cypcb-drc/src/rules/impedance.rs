@@ -27,7 +27,7 @@ use cypcb_world::in_build_order;
 use std::collections::BTreeSet;
 
 use cypcb_core::{Nm, Point};
-use cypcb_world::components::trace::Trace;
+use cypcb_world::components::trace::{Trace, TraceNeck};
 use cypcb_world::components::{CopperEnvironment, NetId};
 use cypcb_world::{BoardWorld, Layer};
 
@@ -65,17 +65,22 @@ impl DrcRule for ImpedanceRule {
         let copper_count = stackup.copper_count();
 
         let traces: Vec<(bevy_ecs::entity::Entity, NetId, Layer, Nm, Point)> = {
+            // Every width the copper runs at gives an impedance of its own. A
+            // declared neck is short by its own statement and is left out.
+            let net_neck = super::net_necks(world);
             let ecs = world.ecs_mut();
-            in_build_order::<(bevy_ecs::entity::Entity, &Trace)>(ecs)
+            in_build_order::<(bevy_ecs::entity::Entity, &Trace, Option<&TraceNeck>)>(ecs)
                 .into_iter()
-                .filter_map(|(entity, trace)| {
-                    Some((
-                        entity,
-                        trace.net_id?,
-                        trace.layer,
-                        trace.width,
-                        midpoint(trace)?,
-                    ))
+                .flat_map(|(entity, trace, own)| {
+                    let neck = super::neck_width(trace, own, &net_neck);
+                    trace
+                        .widths(neck)
+                        .into_iter()
+                        .filter_map(|(width, at)| {
+                            let at = at.or_else(|| midpoint(trace))?;
+                            Some((entity, trace.net_id?, trace.layer, width, at))
+                        })
+                        .collect::<Vec<_>>()
                 })
                 .collect()
         };

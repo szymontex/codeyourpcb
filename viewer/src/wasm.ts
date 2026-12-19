@@ -21,6 +21,7 @@
 import type { BoardSnapshot, PadInfo, TraceSegmentInfo, ViolationInfo, SilkShape } from './types';
 import { pointToSegmentDistance } from './geometry';
 import type { FetchedFootprint } from './design-load';
+import { segmentWidth } from './trace-width';
 
 /**
  * Recursively convert all BigInt values in an object to plain Numbers.
@@ -853,8 +854,8 @@ export class MockPcbEngine implements PcbEngine {
     let bestDist = Infinity;
 
     for (const trace of this.snapshot.traces) {
-      const halfWidth = trace.width / 2;
       for (const seg of trace.segments) {
+        const halfWidth = segmentWidth(trace, seg) / 2;
         const dist = pointToSegmentDistance(
           x_nm, y_nm,
           seg.start_x, seg.start_y,

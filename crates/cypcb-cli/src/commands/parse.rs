@@ -100,6 +100,8 @@ struct SegmentModel {
     start_y_nm: i64,
     end_x_nm: i64,
     end_y_nm: i64,
+    /// What this segment runs at, which the trace's own width need not be.
+    width_nm: i64,
 }
 
 #[derive(Serialize)]
@@ -304,13 +306,13 @@ fn board_model(world: &mut BoardWorld, library: &FootprintLibrary) -> BoardModel
                 width_nm: trace.width.0,
                 locked: trace.locked,
                 segments: trace
-                    .segments
-                    .iter()
-                    .map(|segment| SegmentModel {
+                    .strokes()
+                    .map(|(segment, width)| SegmentModel {
                         start_x_nm: segment.start.x.0,
                         start_y_nm: segment.start.y.0,
                         end_x_nm: segment.end.x.0,
                         end_y_nm: segment.end.y.0,
+                        width_nm: width.0,
                     })
                     .collect(),
             })

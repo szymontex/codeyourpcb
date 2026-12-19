@@ -515,9 +515,9 @@ impl BoardWorld {
             for (entity, trace) in
                 in_build_order::<(Entity, &crate::components::trace::Trace)>(&mut self.world)
             {
-                let half_width = trace.width.0 / 2;
                 let layer_mask = trace.layer.to_copper_mask();
-                for seg in &trace.segments {
+                for (seg, width) in trace.strokes() {
+                    let half_width = width.0 / 2;
                     let min_x = seg.start.x.0.min(seg.end.x.0) - half_width;
                     let min_y = seg.start.y.0.min(seg.end.y.0) - half_width;
                     let max_x = seg.start.x.0.max(seg.end.x.0) + half_width;

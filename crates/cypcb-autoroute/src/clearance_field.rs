@@ -315,10 +315,9 @@ impl ClearanceField {
             if (layer_idx as u8) >= self.layer_count {
                 continue;
             }
-            let half_width_nm = trace.width.raw() / 2;
-            let radius_cells = ((half_width_nm + self.resolution - 1) / self.resolution) as u32;
-
-            for seg in &trace.segments {
+            for (seg, width) in trace.strokes() {
+                let half_width_nm = width.raw() / 2;
+                let radius_cells = ((half_width_nm + self.resolution - 1) / self.resolution) as u32;
                 let x0 = seg.start.x.raw();
                 let y0 = seg.start.y.raw();
                 let x1 = seg.end.x.raw();
