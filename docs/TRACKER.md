@@ -128,8 +128,8 @@ was re-measured repo-wide on 2026-08-27 and the two that moved are marked.
 
 **Measured on our side, and re-measured on 2026-09-03 because three of these
 claims had gone stale where an audit's numbers must not.** `cypcb --help`
-lists 12 subcommands: `parse`, `check`, `route`, `export`, `parse-kicad`,
-`from-kicad`, `from-dxf`, `library`, `score`, `to-kicad`, `watch`, `help`. It said ten, and the two it left out were `from-dxf` and
+lists 13 subcommands: `parse`, `check`, `route`, `export`, `parse-kicad`,
+`from-kicad`, `from-dxf`, `library`, `score`, `to-kicad`, `watch`, `mcp`, `help`. It said ten, and the two it left out were `from-dxf` and
 `library`, both wired in `main.rs` and both with help text. `crates/cypcb-export/src/` writes Gerber
 (copper, mask, paste, silk, outline), Excellon, a job file, a bill of
 materials, a pick-and-place file and an assembly summary in JSON - and nothing

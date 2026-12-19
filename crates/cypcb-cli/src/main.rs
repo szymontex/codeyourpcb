@@ -157,6 +157,16 @@ enum Commands {
     ToKicad(commands::ToKicadCommand),
     /// Check a .cypcb or .kicad_pcb board, then again every time it changes
     Watch(commands::WatchCommand),
+    /// Serve these commands to an AI agent over the Model Context Protocol
+    ///
+    /// Started by the agent's program rather than by a person: it reads
+    /// JSON-RPC messages on stdin, one per line, answers on stdout and leaves
+    /// when stdin closes. The tools are `language`, `describe`, `check`,
+    /// `route`, `score`, `export` and `from_kicad`, and each runs the command
+    /// of this binary that does the work, so an agent and a person asking
+    /// about one board read one answer. `docs/mcp.md` says how to point a
+    /// client at it.
+    Mcp(commands::McpCommand),
 }
 
 /// Send the crates' `tracing` output somewhere a person can read it.
@@ -204,5 +214,6 @@ fn main() -> Result<()> {
         Commands::ToKicad(cmd) => cmd.run(),
         Commands::Watch(cmd) => cmd.run(),
         Commands::Score(cmd) => cmd.run(),
+        Commands::Mcp(cmd) => cmd.run(),
     }
 }

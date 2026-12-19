@@ -45,12 +45,19 @@ const RUN_ANOTHER_WAY: &[(&str, &str)] = &[
 ];
 
 /// Subcommands this does not run, and why.
-const NOT_RUN: &[(&str, &str)] = &[(
-    "watch",
-    "waits for the file to change and never returns on its own - it is driven by \
+const NOT_RUN: &[(&str, &str)] = &[
+    (
+        "watch",
+        "waits for the file to change and never returns on its own - it is driven by \
          `a_saved_design_is_checked_again`, which saves a board and reads what the \
          watcher printed",
-)];
+    ),
+    (
+        "mcp",
+        "takes no file: a board that cannot be read is an answer it gives a client, which \
+         `the_mcp_server_answers` asks for",
+    ),
+];
 
 fn repo_root() -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR"))

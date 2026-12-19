@@ -496,6 +496,11 @@ Used by CLI for `--watch` mode. Not used in web/desktop (handled by Vite dev ser
   the vias and the zones, after every `import` is followed. `-o ast` prints the
   raw syntax tree instead.
 - `cypcb parse-kicad <file>` - KiCad board metadata as JSON.
+- `cypcb mcp` - the commands above for an AI agent, over the Model Context
+  Protocol. Each call runs this binary again as a command of its own, so the
+  answer is the command's, a crash takes down one call, and cancelling a route
+  kills it. `docs/mcp.md` is the page for using it, and a test holds that page
+  to the server.
 
 Six of the nine take either format: `check`, `export`, `route`, `score`,
 `parse` and `watch` read a `.kicad_pcb` board as readily as a `.cypcb` one and
