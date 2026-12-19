@@ -167,5 +167,10 @@ fn a_connection_left_unrouted_on_a_kicad_board_is_said_too() {
             stderr.contains(&format!("Warning: 1 connection(s) {WARNING}")),
             "{road:?} left R2 alone without a word:\n{stderr}"
         );
+        let left = unrouted_pins(&board.with_extension("routed.kicad_pcb"));
+        assert!(
+            left.iter().any(|line| line.contains("R2.1")),
+            "the control: the checker finds R2.1 bare after {road:?}: {left:#?}"
+        );
     }
 }
