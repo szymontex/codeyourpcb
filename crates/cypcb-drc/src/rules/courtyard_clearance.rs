@@ -45,6 +45,11 @@ impl DrcRule for CourtyardClearanceRule {
                     continue;
                 }
 
+                // Two parts on opposite faces have the board between them.
+                if a.side != b.side {
+                    continue;
+                }
+
                 // AABB gap in each dimension
                 let dx = (a.min[0].max(b.min[0]) - a.max[0].min(b.max[0])).max(0);
                 let dy = (a.min[1].max(b.min[1]) - a.max[1].min(b.max[1])).max(0);
@@ -75,9 +80,10 @@ impl DrcRule for CourtyardClearanceRule {
     }
 }
 
-/// One component's courtyard, in board coordinates.
+/// One component's courtyard, in board coordinates, and the face it is on.
 struct Courtyard {
     entity: bevy_ecs::entity::Entity,
+    side: cypcb_world::components::Side,
     min: [i64; 2],
     max: [i64; 2],
 }
@@ -88,12 +94,13 @@ struct Courtyard {
 /// footprint there is no courtyard to compare, and inventing one would report
 /// collisions that are an artefact of the guess.
 fn component_courtyards(world: &mut BoardWorld) -> Vec<Courtyard> {
-    use cypcb_world::components::{place_box, FootprintRef, Position, Rotation};
+    use cypcb_world::components::{place_box, FootprintRef, Position, Rotation, Side};
 
     let placements: Vec<(
         bevy_ecs::entity::Entity,
         cypcb_core::Point,
         Rotation,
+        Side,
         String,
     )> = {
         let ecs = world.ecs_mut();
@@ -101,14 +108,16 @@ fn component_courtyards(world: &mut BoardWorld) -> Vec<Courtyard> {
             bevy_ecs::entity::Entity,
             &Position,
             &Rotation,
+            Option<&Side>,
             &FootprintRef,
         )>(ecs)
         .into_iter()
-        .map(|(entity, position, rotation, footprint)| {
+        .map(|(entity, position, rotation, side, footprint)| {
             (
                 entity,
                 position.0,
                 *rotation,
+                side.copied().unwrap_or_default(),
                 footprint.as_str().to_string(),
             )
         })
@@ -119,7 +128,7 @@ fn component_courtyards(world: &mut BoardWorld) -> Vec<Courtyard> {
 
     placements
         .into_iter()
-        .filter_map(|(entity, position, rotation, name)| {
+        .filter_map(|(entity, position, rotation, side, name)| {
             let courtyard = library.get(&name)?.courtyard;
 
             // A rotated part occupies the extent of its rotated courtyard.
@@ -129,6 +138,7 @@ fn component_courtyards(world: &mut BoardWorld) -> Vec<Courtyard> {
 
             Some(Courtyard {
                 entity,
+                side,
                 min: [placed.min.x.0, placed.min.y.0],
                 max: [placed.max.x.0, placed.max.y.0],
             })

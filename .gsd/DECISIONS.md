@@ -278,6 +278,9 @@ for months.
   survives as the `None` arm nobody ships. This entry said the router still
   drew discs until 2026-09-05 - the same sentence K011 carried, gone stale the
   same way, on a second page. See K011.
+  Since 2026-12-19 the checker keeps that box only to find a pad: a pad turned
+  off the axes is measured by its four corners (`Copper::turned`,
+  `crates/cypcb-drc/src/rules/clearance.rs`).
 - **D-DRC-005, 12 rules with 2 stubs: superseded.** **41 rules are registered
   as of 2026-09-26** and none is a stub -
   `grep -c "Box::new(rules::" crates/cypcb-drc/src/lib.rs`. This section said

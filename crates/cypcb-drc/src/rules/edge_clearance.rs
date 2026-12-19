@@ -120,6 +120,13 @@ impl DrcRule for EdgeClearanceRule {
                     let (lo, hi) = (copper.core.lower(), copper.core.upper());
                     let (min_x, min_y, max_x, max_y) = (lo[0], lo[1], hi[0], hi[1]);
                     let to_core = match &outline {
+                        // Its four sides, where the box is not the core.
+                        Some(outline) if copper.turned.is_some() => copper
+                            .sides()
+                            .iter()
+                            .map(|(from, to)| stroke_to_outline(outline, *from, *to))
+                            .min()
+                            .unwrap_or(i64::MAX),
                         Some(outline) => distance_to_outline(outline, min_x, min_y, max_x, max_y),
                         None => to_rectangle(min_x, min_y).min(to_rectangle(max_x, max_y)),
                     };

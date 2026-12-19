@@ -18,7 +18,9 @@ use cypcb_world::components::{place_pad, FootprintRef, Position, RefDes, Rotatio
 use cypcb_world::in_build_order;
 use cypcb_world::BoardWorld;
 
-use super::clearance::{point_to_segment_distance, Copper, EntryCopper, Piece, Polygon};
+use super::clearance::{
+    copper_distance, point_to_segment_distance, Copper, EntryCopper, Piece, Polygon,
+};
 use super::DrcRule;
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
@@ -208,9 +210,12 @@ fn distance_to_piece(point: Point, piece: &Piece) -> i64 {
     }
 }
 
-/// Distance in nanometres from a point to a box grown by a radius: to its
+/// Distance in nanometres from a point to a core grown by a radius: to the
 /// core, less the radius.
 fn distance_to_copper(point: Point, copper: &Copper) -> i64 {
+    if copper.turned.is_some() {
+        return copper_distance(&Copper::circle([point.x.raw(), point.y.raw()], 0), copper);
+    }
     let (min_x, min_y) = (copper.core.lower()[0], copper.core.lower()[1]);
     let (max_x, max_y) = (copper.core.upper()[0], copper.core.upper()[1]);
 

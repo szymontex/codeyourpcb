@@ -867,10 +867,7 @@ pub(crate) struct PadBox {
 /// Every component's pad copper, keyed by entity index.
 ///
 /// Pads are placed the way the exporter and the renderer place them: the pad
-/// offset is rotated around the component origin and added to its position. A
-/// pad rotated off the axes has its core boxed by the extent of the rotated
-/// core, which is never smaller than the copper - a checker may over-report,
-/// and may not under-report.
+/// offset is rotated around the component origin and added to its position.
 pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>> {
     use cypcb_world::components::{FootprintRef, Position, Rotation};
 
@@ -955,8 +952,8 @@ pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>
 /// centres of its two ends, grown by half its short side; a `roundrect` is its
 /// rectangle shrunk by the corner radius on every side and grown back by it,
 /// the radius being the short side times `corner_ratio`, as the Gerber and SVG
-/// writers draw it. A pad turned off the axes keeps the box of its turned
-/// core, which is never smaller than the copper.
+/// writers draw it. A pad turned off the axes carries the four corners of its
+/// turned core beside the box around them.
 pub(crate) fn pad_copper(
     pad: &cypcb_world::footprint::PadDef,
     position: Point,
@@ -975,16 +972,35 @@ pub(crate) fn pad_copper(
         PadShape::RoundRect { corner_ratio } => width.min(height) * i64::from(corner_ratio) / 100,
     };
     let (half_w, half_h) = ((width - 2 * radius) / 2, (height - 2 * radius) / 2);
+    let turn = Rotation(rotation.0 + pad.rotation.0);
     let core = place_box(
         centre,
         cypcb_core::Rect::new(
             Point::new(Nm(-half_w), Nm(-half_h)),
             Point::new(Nm(half_w), Nm(half_h)),
         ),
-        Rotation(rotation.0 + pad.rotation.0),
+        turn,
     );
     let core = AABB::from_corners([core.min.x.0, core.min.y.0], [core.max.x.0, core.max.y.0]);
-    Copper { core, radius }
+    // On the axes the box is the core. Off them it is not: a 4 by 0.3mm pad at
+    // 45 degrees has a box 3.04mm square.
+    let turned = (!turn.is_orthogonal()).then(|| {
+        [
+            (-half_w, -half_h),
+            (half_w, -half_h),
+            (half_w, half_h),
+            (-half_w, half_h),
+        ]
+        .map(|(x, y)| {
+            let corner = place_pad(centre, Point::new(Nm(x), Nm(y)), turn);
+            [corner.x.0, corner.y.0]
+        })
+    });
+    Copper {
+        core,
+        radius,
+        turned,
+    }
 }
 
 /// The copper out of a list of pads, once the net filtering is done.
@@ -1004,6 +1020,9 @@ fn copper_of_pads<'a>(pads: &[&'a PadBox]) -> Vec<&'a Copper> {
 pub(crate) struct Copper {
     pub(crate) core: AABB<[i64; 2]>,
     pub(crate) radius: i64,
+    /// The corners of a core turned off the axes, in order round it; `core` is
+    /// then the box around them, not the copper. `None` where the two are one.
+    pub(crate) turned: Option<[[i64; 2]; 4]>,
 }
 
 impl Copper {
@@ -1011,6 +1030,7 @@ impl Copper {
         Copper {
             core: box_,
             radius: 0,
+            turned: None,
         }
     }
 
@@ -1018,7 +1038,63 @@ impl Copper {
         Copper {
             core: AABB::from_point(centre),
             radius,
+            turned: None,
         }
+    }
+
+    /// The corners of the core, in order round it.
+    pub(crate) fn corners(&self) -> [[i64; 2]; 4] {
+        let (lo, hi) = (self.core.lower(), self.core.upper());
+        self.turned.unwrap_or([
+            [lo[0], lo[1]],
+            [hi[0], lo[1]],
+            [hi[0], hi[1]],
+            [lo[0], hi[1]],
+        ])
+    }
+
+    /// The four sides of the core.
+    pub(crate) fn sides(&self) -> [([i64; 2], [i64; 2]); 4] {
+        let c = self.corners();
+        [(c[0], c[1]), (c[1], c[2]), (c[2], c[3]), (c[3], c[0])]
+    }
+
+    /// Whether a point is in the core or on its edge. The box is asked first:
+    /// the core of a turned oblong is a line, and every point of the line it
+    /// lies on is on the same side of all four of its sides.
+    pub(crate) fn core_contains(&self, p: [i64; 2]) -> bool {
+        let (lo, hi) = (self.core.lower(), self.core.upper());
+        if p[0] < lo[0] || p[0] > hi[0] || p[1] < lo[1] || p[1] > hi[1] {
+            return false;
+        }
+        if self.turned.is_none() {
+            return true;
+        }
+        let side = |(a, b): ([i64; 2], [i64; 2])| {
+            let along = [(b[0] - a[0]) as i128, (b[1] - a[1]) as i128];
+            let out = [(p[0] - a[0]) as i128, (p[1] - a[1]) as i128];
+            along[0] * out[1] - along[1] * out[0]
+        };
+        let sides = self.sides().map(side);
+        sides.iter().all(|s| *s >= 0) || sides.iter().all(|s| *s <= 0)
+    }
+
+    /// Closest approach of the core to a segment, and where: 0 where they meet.
+    pub(crate) fn core_to_segment(&self, from: [i64; 2], to: [i64; 2]) -> (Point, i64) {
+        let mid = [(from[0] + to[0]) / 2, (from[1] + to[1]) / 2];
+        for p in [mid, from, to] {
+            if self.core_contains(p) {
+                return (midpoint_raw(p, p), 0);
+            }
+        }
+        let mut best = (Point::ORIGIN, i64::MAX);
+        for side in self.sides() {
+            let found = segment_closest(from, to, side.0, side.1);
+            if found.1 < best.1 {
+                best = found;
+            }
+        }
+        best
     }
 
     /// The box the copper fits in.
@@ -1033,12 +1109,24 @@ impl Copper {
 
 /// The gap between two pieces of copper; 0 where they touch or overlap.
 pub(crate) fn copper_distance(a: &Copper, b: &Copper) -> i64 {
-    (aabb_distance(&a.core, &b.core) - a.radius - b.radius).max(0)
+    let cores = if a.turned.is_none() && b.turned.is_none() {
+        aabb_distance(&a.core, &b.core)
+    } else if b.core_contains(a.corners()[0]) {
+        // `a` may lie wholly inside `b`, where none of `b`'s sides meets it.
+        0
+    } else {
+        b.sides()
+            .iter()
+            .map(|(from, to)| a.core_to_segment(*from, *to).1)
+            .min()
+            .unwrap_or(i64::MAX)
+    };
+    (cores - a.radius - b.radius).max(0)
 }
 
 /// Closest approach from trace centrelines to a piece of copper.
 pub(crate) fn trace_to_copper_distance(trace: &TraceData, copper: &Copper) -> (Point, i64) {
-    let (at, distance) = trace_to_aabb_distance(trace, &copper.core);
+    let (at, distance) = trace_to_core_distance(trace, copper);
     (at, distance.saturating_sub(copper.radius).max(0))
 }
 
@@ -1180,13 +1268,18 @@ impl EntryCopper {
 }
 
 /// Closest approach between two components' pads, ignoring pad pairs that
-/// share a net.
+/// share a net and pairs with no copper layer in common.
 ///
-/// `None` when every pair shares one, which means the two parts have no
-/// copper that could short.
+/// The index holds a part on every layer, so the layers of the two parts say
+/// nothing: a pad on the top and a pad under it on the bottom have the whole
+/// board between them.
+///
+/// `None` when no pair is left, which means the two parts have no copper that
+/// could short.
 fn nearest_pad_pair(a: &[&PadBox], b: &[&PadBox]) -> Option<(Point, i64)> {
     a.iter()
         .flat_map(|pad_a| b.iter().map(move |pad_b| (pad_a, pad_b)))
+        .filter(|(pad_a, pad_b)| pad_a.layer_mask & pad_b.layer_mask != 0)
         .filter(|(pad_a, pad_b)| match (pad_a.net, pad_b.net) {
             (Some(net_a), Some(net_b)) => net_a != net_b,
             _ => true,
@@ -1538,24 +1631,17 @@ impl Polygon {
             .unwrap_or((Point::ORIGIN, i64::MAX))
     }
 
-    /// The closest approach to a piece of copper, and where. A box grown by a
-    /// radius, so the box is measured and the radius taken off.
+    /// The closest approach to a piece of copper, and where. A core grown by a
+    /// radius, so the core is measured and the radius taken off.
     pub(crate) fn to_copper(&self, copper: &Copper) -> (Point, i64) {
-        let (lo, hi) = (copper.core.lower(), copper.core.upper());
-        let corners = [
-            [lo[0], lo[1]],
-            [hi[0], lo[1]],
-            [hi[0], hi[1]],
-            [lo[0], hi[1]],
-        ];
+        let corners = copper.corners();
         for c in corners {
             if self.contains(c) {
                 return (Point::new(Nm(c[0]), Nm(c[1])), 0);
             }
         }
-        // A polygon corner inside the box is a touch as well.
-        let inside = |p: [i64; 2]| p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1];
-        if let Some(c) = self.corners.iter().find(|c| inside(**c)) {
+        // A polygon corner inside the core is a touch as well.
+        if let Some(c) = self.corners.iter().find(|c| copper.core_contains(**c)) {
             return (Point::new(Nm(c[0]), Nm(c[1])), 0);
         }
         let mut best = (Point::ORIGIN, i64::MAX);
@@ -1606,43 +1692,16 @@ impl Polygon {
     }
 }
 
-/// Minimum distance from trace centerlines to an AABB.
+/// Minimum distance from trace centrelines to the core of a piece of copper.
 ///
-/// Computes the closest distance from any trace segment endpoint
-/// or perpendicular projection to the AABB edges. For AABB-to-segment,
-/// we test distance from each segment to each AABB edge segment.
-pub(crate) fn trace_to_aabb_distance(trace: &TraceData, aabb: &AABB<[i64; 2]>) -> (Point, i64) {
-    let lo = aabb.lower();
-    let hi = aabb.upper();
-    // AABB edge segments (4 sides)
-    let edges: [([i64; 2], [i64; 2]); 4] = [
-        ([lo[0], lo[1]], [hi[0], lo[1]]), // bottom
-        ([hi[0], lo[1]], [hi[0], hi[1]]), // right
-        ([hi[0], hi[1]], [lo[0], hi[1]]), // top
-        ([lo[0], hi[1]], [lo[0], lo[1]]), // left
-    ];
-    let inside = |p: [i64; 2]| p[0] >= lo[0] && p[0] <= hi[0] && p[1] >= lo[1] && p[1] <= hi[1];
-
-    let mut best = (Point::new(Nm(0), Nm(0)), i64::MAX);
-    for seg in &trace.segments {
-        // The centreline runs through the box: the overlap is the violation,
-        // and the point that overlaps is where to report it.
-        let mid = [(seg.0[0] + seg.1[0]) / 2, (seg.0[1] + seg.1[1]) / 2];
-        if inside(mid) {
-            return (midpoint_raw(mid, mid), 0);
-        }
-        if inside(seg.0) {
-            return (midpoint_raw(seg.0, seg.0), 0);
-        }
-        if inside(seg.1) {
-            return (midpoint_raw(seg.1, seg.1), 0);
-        }
-
-        for edge in &edges {
-            let (at, distance) = segment_closest(seg.0, seg.1, edge.0, edge.1);
-            if distance < best.1 {
-                best = (at, distance);
-            }
+/// A segment with its middle or an end in the core meets it, and the point
+/// that does is where to report it; any other is measured to the core's sides.
+pub(crate) fn trace_to_core_distance(trace: &TraceData, copper: &Copper) -> (Point, i64) {
+    let mut best = (Point::ORIGIN, i64::MAX);
+    for (from, to) in &trace.segments {
+        let found = copper.core_to_segment(*from, *to);
+        if found.1 < best.1 {
+            best = found;
         }
     }
     best
@@ -2636,6 +2695,45 @@ mod tests {
             turned_pad.core, square.core,
             "the control: a turn moves the core"
         );
+    }
+
+    /// Every measure of a turned core against the same 4 by 0.4mm bar at 45
+    /// degrees, whose box is 3.1mm square: a teardrop in the box's corner, one
+    /// over the copper, one around all of it, and a small pad in the middle.
+    #[test]
+    fn a_turned_core_is_its_four_corners() {
+        use cypcb_world::components::{PadShape, Rotation};
+        use cypcb_world::footprint::PadDef;
+        let pad = |width: f64, height: f64| PadDef {
+            hole_offset: None,
+            number: "1".into(),
+            shape: PadShape::Rect,
+            position: Point::ORIGIN,
+            size: (Nm::from_mm(width), Nm::from_mm(height)),
+            drill: None,
+            slot: None,
+            layers: vec![Layer::TopCopper],
+            mask_margin: None,
+            rotation: Rotation::ZERO,
+        };
+        let bar = pad_copper(&pad(4.0, 0.4), Point::ORIGIN, 45.0);
+        let triangle = |x: f64, y: f64, r: f64| {
+            Polygon::new(&[
+                Point::from_mm(x - r, y - r),
+                Point::from_mm(x + r, y - r),
+                Point::from_mm(x, y + r),
+            ])
+        };
+        // Its nearest corner, (1.0, -0.9), is 1.9 / sqrt(2) = 1.3435mm from the
+        // bar's axis, and the bar's side 0.2mm nearer.
+        let (_, gap) = triangle(1.0, -1.0, 0.1).to_copper(&bar);
+        assert!((gap - 1_143_503).abs() < 100, "{gap}");
+        assert_eq!(triangle(1.0, 1.0, 0.1).to_copper(&bar).1, 0);
+        assert_eq!(triangle(0.0, 0.0, 9.0).to_copper(&bar).1, 0);
+
+        let dot = pad_copper(&pad(0.1, 0.1), Point::ORIGIN, 0.0);
+        assert_eq!(copper_distance(&dot, &bar), 0);
+        assert_eq!(copper_distance(&bar, &dot), 0);
     }
 
     // ---- the row of a place does not depend on the order contacts arrive in ----
