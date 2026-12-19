@@ -2876,6 +2876,22 @@
     }
   },
   {
+    "type": "zone_priority",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "zone_property",
     "named": true,
     "fields": {},
@@ -2897,6 +2913,10 @@
         },
         {
           "type": "zone_net",
+          "named": true
+        },
+        {
+          "type": "zone_priority",
           "named": true
         },
         {
@@ -3486,6 +3506,10 @@
   },
   {
     "type": "prepreg",
+    "named": false
+  },
+  {
+    "type": "priority",
     "named": false
   },
   {

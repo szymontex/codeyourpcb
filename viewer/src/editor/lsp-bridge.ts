@@ -349,6 +349,7 @@ export const BLOCK_PROPERTIES: Record<string, { label: string; snippet: string; 
     { label: 'stitch', snippet: 'stitch ${1:5}mm', detail: 'Tie the two sides of a pour together with vias at this pitch' },
     { label: 'radius', snippet: 'radius ${1:3}mm', detail: 'How tightly the board is folded here' },
     { label: 'hatch', snippet: 'hatch ${1:0.3}mm pitch ${2:1}mm', detail: 'Fill this pour as a mesh rather than a sheet' },
+    { label: 'priority', snippet: 'priority ${1:1}', detail: 'The higher of two pours over the same ground keeps it' },
   ],
 };
 

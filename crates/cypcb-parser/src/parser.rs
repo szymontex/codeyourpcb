@@ -1395,6 +1395,7 @@ impl CypcbParser {
         let mut stitch: Option<Dimension> = None;
         let mut radius: Option<Dimension> = None;
         let mut hatch: Option<HatchDef> = None;
+        let mut priority: Option<u32> = None;
 
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -1444,6 +1445,21 @@ impl CypcbParser {
                             });
                         }
                     }
+                    "zone_priority" => {
+                        if let Some(value) = get_child_by_field(&prop, "value") {
+                            priority = node_text(source, &value)
+                                .parse()
+                                .ok()
+                                .and_then(crate::reader::whole);
+                            if priority.is_none() {
+                                errors.push(ParseError::syntax(
+                                    "expected a whole number like `1`",
+                                    source.to_string(),
+                                    span_of(&value),
+                                ));
+                            }
+                        }
+                    }
                     "zone_radius" => {
                         radius = get_child_by_field(&prop, "radius")
                             .and_then(|n| self.convert_dimension(source, &n, errors));
@@ -1474,6 +1490,7 @@ impl CypcbParser {
             stitch,
             radius,
             hatch,
+            priority,
             span: span_of(node),
         })
     }

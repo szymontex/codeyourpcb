@@ -6,7 +6,10 @@
 //!
 //! The exporter does not pick a winner, because there is no right answer to
 //! pick: which plane owns the contested copper is a decision only the designer
-//! can make. What a checker can do is refuse to let it pass quietly.
+//! can make. The design makes it with `priority`, KiCad's word for it: the
+//! lower pour is then filled clear of the higher one and there is nothing to
+//! report. Two pours of one priority are still undecided, and what a checker can
+//! do is refuse to let that pass quietly.
 
 use cypcb_core::{Nm, Point};
 use cypcb_world::components::zone::{Zone, ZoneOutline};
@@ -61,6 +64,10 @@ impl DrcRule for ZoneOverlapRule {
                 if a.net.is_some() && a.net == b.net {
                     continue;
                 }
+                // The design has decided: the lower one gives way.
+                if priority_of(world, *entity_a) != priority_of(world, *entity_b) {
+                    continue;
+                }
 
                 // Two boxes overlap when they share area: meeting along an edge
                 // or at a corner is not a short. A ring is measured as the ring,
@@ -106,6 +113,14 @@ impl DrcRule for ZoneOverlapRule {
 
         violations
     }
+}
+
+/// The priority a pour states, or 0.
+fn priority_of(world: &BoardWorld, pour: bevy_ecs::entity::Entity) -> u32 {
+    world
+        .ecs()
+        .get::<cypcb_world::components::PourPriority>(pour)
+        .map_or(0, |priority| priority.0)
 }
 
 /// The convex pieces of a pour: its ring cut by slabs, or its box.

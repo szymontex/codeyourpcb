@@ -182,6 +182,16 @@ pub struct StitchPitch(pub cypcb_core::Nm);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct BendRadius(pub cypcb_core::Nm);
 
+/// Which pour keeps the ground two of them are drawn over: the higher one.
+///
+/// A component beside the zone for the reason [`StitchPitch`] is one; a pour
+/// without it has priority 0. The number is KiCad's zone priority: the higher
+/// pour is filled as if the lower were not there, and the lower keeps its
+/// clearance from it. Two pours of one priority on different nets are a short
+/// nobody has decided, and the checker says so.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
+pub struct PourPriority(pub u32);
+
 /// Fill this pour as a mesh rather than as a sheet.
 ///
 /// A component beside the zone for the reason [`StitchPitch`] is one: a pour

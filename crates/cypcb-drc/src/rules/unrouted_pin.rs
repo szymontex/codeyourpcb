@@ -200,28 +200,36 @@ pub(crate) fn pad_centre(pad: &PadDef, position: &Position, rotation: &Rotation)
 pub(crate) struct Pour {
     pub zone: Zone,
     pub outline: Option<ZoneOutline>,
+    /// The ground it gives up to pours of a higher priority.
+    pub given_up: cypcb_world::copper::GivenUp,
 }
 
 /// Every copper pour on the board, the rectangles first and then those drawn as
 /// a polygon.
 pub(crate) fn pours_of(world: &mut BoardWorld) -> Vec<Pour> {
-    let rectangles = world
+    let mut pours: Vec<(Zone, Option<ZoneOutline>)> = world
         .zones()
         .into_iter()
-        .filter(|(_, zone)| zone.kind == ZoneKind::CopperPour)
-        .map(|(_, zone)| Pour {
-            zone,
-            outline: None,
-        });
-    let outlined = world
-        .outlined_zones()
+        .map(|(_, zone)| (zone, None))
+        .collect();
+    pours.extend(
+        world
+            .outlined_zones()
+            .into_iter()
+            .map(|(_, zone, outline)| (zone, Some(outline))),
+    );
+    pours
         .into_iter()
-        .filter(|(_, zone, _)| zone.kind == ZoneKind::CopperPour)
-        .map(|(_, zone, outline)| Pour {
-            zone,
-            outline: Some(outline),
-        });
-    rectangles.chain(outlined).collect()
+        .filter(|(zone, _)| zone.kind == ZoneKind::CopperPour)
+        .map(|(zone, outline)| {
+            let given_up = cypcb_world::copper::given_up(world, &zone, outline.as_ref(), Nm::ZERO);
+            Pour {
+                zone,
+                outline,
+                given_up,
+            }
+        })
+        .collect()
 }
 
 /// Whether this rule counts the pad as reached by copper of `net`.
@@ -301,6 +309,10 @@ fn copper_reaches(
     for pour in pours {
         let zone = &pour.zone;
         if zone.net != Some(net) || zone.layer_mask & mask == 0 {
+            continue;
+        }
+        // Ground a pour of another net comes before it on is not its copper.
+        if !pour.given_up.keeps(zone.layer_mask & mask, copper.middle()) {
             continue;
         }
         // A pour drawn as a polygon is its ring and not the box round it.

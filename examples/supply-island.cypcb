@@ -1,0 +1,60 @@
+// supply-island.cypcb - a supply island inside a ground plane.
+//
+// Two pours drawn over the same copper are a short unless the board says which
+// of them keeps the ground they share. `priority` says it:
+//
+//   priority 1      this pour keeps the shared ground from any lower one
+//
+// The number is KiCad's, and a pour that states none has priority 0. The
+// supply pour below is filled as if the ground plane were not there, and the
+// ground plane stops its clearance short of it all the way round. Take the
+// line away and `cypcb check` reports the two pours as a short, naming both.
+//
+// There are no traces: each connector's supply pin sits in the island and its
+// ground pin sits in the plane, and the copper is the connection.
+//
+// Check it with:
+//   cypcb check examples/supply-island.cypcb
+
+version 1
+
+board supply_island {
+    size 40mm x 30mm
+    layers 2
+    fab jlcpcb
+}
+
+component J1 connector "PIN-HDR-1x2" {
+    value "IN"
+    at 12mm, 15mm
+    rotate 90
+}
+
+component J2 connector "PIN-HDR-1x2" {
+    value "OUT"
+    at 28mm, 15mm
+    rotate 90
+}
+
+net VCC {
+    J1.1
+    J2.1
+}
+
+net GND {
+    J1.2
+    J2.2
+}
+
+zone ground {
+    bounds 1mm, 1mm to 39mm, 29mm
+    layer bottom
+    net GND
+}
+
+zone supply {
+    bounds 8mm, 10mm to 32mm, 15mm
+    layer bottom
+    net VCC
+    priority 1
+}

@@ -390,6 +390,19 @@ pub fn cut_convex(piece: &[Point], hole: &[Point]) -> Vec<Vec<Point>> {
     out
 }
 
+/// A convex piece grown by `gap` on every side, round at the corners: every
+/// point closer to it than `gap` is inside. Grown by nothing it is itself.
+pub fn grown_piece(piece: &[Point], gap: Nm) -> Vec<Point> {
+    if gap.0 <= 0 {
+        return piece.to_vec();
+    }
+    let round: Vec<Point> = piece
+        .iter()
+        .flat_map(|&corner| disc_around(corner, gap))
+        .collect();
+    hull(&round).unwrap_or_else(|| piece.to_vec())
+}
+
 /// Every piece with the convex polygon taken out of it.
 pub fn cut_pieces_by(pieces: Vec<Vec<Point>>, hole: &[Point]) -> Vec<Vec<Point>> {
     pieces

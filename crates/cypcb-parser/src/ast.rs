@@ -1166,6 +1166,11 @@ pub struct ZoneDef {
     /// that states one has said nothing about the other - which is why the
     /// grammar takes both or neither.
     pub hatch: Option<HatchDef>,
+    /// Which pour keeps the ground two of them are drawn over: `priority 1`.
+    ///
+    /// The higher one, as in KiCad. `None` is a pour that states none, which
+    /// is priority 0.
+    pub priority: Option<u32>,
     /// Source span.
     pub span: Span,
 }

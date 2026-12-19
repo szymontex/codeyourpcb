@@ -551,6 +551,7 @@ fn zone_as_dsl(
     stitch: Option<cypcb_core::Nm>,
     radius: Option<cypcb_core::Nm>,
     hatch: Option<crate::components::Hatch>,
+    priority: Option<crate::components::PourPriority>,
     net_names: &std::collections::HashMap<u32, String>,
 ) -> String {
     use crate::components::zone::ZoneKind;
@@ -601,6 +602,9 @@ fn zone_as_dsl(
     let _ = writeln!(out, "    layer {layer}");
     if let Some(net) = net {
         let _ = writeln!(out, "    net {net}");
+    }
+    if let Some(priority) = priority {
+        let _ = writeln!(out, "    priority {}", priority.0);
     }
     // The pitch, not the vias. A stitched pour states a rule and the vias are
     // what the rule produces; writing them out as copper would turn a request
@@ -1053,6 +1057,7 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         Option<cypcb_core::Nm>,
         Option<cypcb_core::Nm>,
         Option<crate::components::Hatch>,
+        Option<crate::components::PourPriority>,
     );
     // A zone that is a ring of corners is not here: the language has a
     // rectangle for a zone and no word for a polygon yet, and written as its
@@ -1067,11 +1072,12 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             Option<&crate::components::StitchPitch>,
             Option<&crate::components::BendRadius>,
             Option<&crate::components::Hatch>,
+            Option<&crate::components::PourPriority>,
             Option<&crate::components::KeepoutKinds>,
             Option<&crate::components::ZoneOutline>,
         )>(ecs)
         .into_iter()
-        .filter(|(zone, _, _, _, kinds, outline)| {
+        .filter(|(zone, _, _, _, _, kinds, outline)| {
             outlined_zones += usize::from(outline.is_some());
             if outline.is_none() && zone.is_keepout() {
                 partial_keepouts +=
@@ -1079,12 +1085,13 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             }
             outline.is_none()
         })
-        .map(|(zone, pitch, radius, hatch, _, _)| {
+        .map(|(zone, pitch, radius, hatch, priority, _, _)| {
             (
                 zone.clone(),
                 pitch.map(|p| p.0),
                 radius.map(|r| r.0),
                 hatch.copied(),
+                priority.copied(),
             )
         })
         .collect()
@@ -1585,8 +1592,10 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     // takes bounds, a layer and a net, and `sync_zone` reads all three. A board
     // imported from KiCad with a ground plane lost that plane on its first save
     // through the editor, under a note claiming the loss was unavoidable.
-    for (zone, stitch, radius, hatch) in &zones {
-        out.push_str(&zone_as_dsl(zone, *stitch, *radius, *hatch, &net_names));
+    for (zone, stitch, radius, hatch, priority) in &zones {
+        out.push_str(&zone_as_dsl(
+            zone, *stitch, *radius, *hatch, *priority, &net_names,
+        ));
     }
     let unnamed_layers = zones
         .iter()

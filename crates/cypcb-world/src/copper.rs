@@ -16,7 +16,7 @@ use cypcb_core::pour::{self, PourOptions};
 use cypcb_core::{Nm, Point, Rect};
 
 use crate::components::trace::{Trace, Via};
-use crate::components::zone::{Hatch, Zone, ZoneOutline};
+use crate::components::zone::{Hatch, PourPriority, Zone, ZoneOutline};
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
 use crate::footprint::FootprintLibrary;
 use crate::world::BoardWorld;
@@ -106,6 +106,102 @@ pub fn pour_cuts(world: &mut BoardWorld, layer: Layer) -> Vec<Vec<Point>> {
         }
     }
     cuts
+}
+
+/// The ground a pour gives up to pours of other nets with a higher priority.
+#[derive(Debug, Clone, Default)]
+pub struct GivenUp {
+    /// Convex areas, each with the copper layers it is given up on.
+    areas: Vec<(u32, Vec<Point>)>,
+    /// The copper layers the board has.
+    board: u32,
+}
+
+impl GivenUp {
+    /// The areas given up on a layer.
+    pub fn on(&self, layer: Layer) -> impl Iterator<Item = &Vec<Point>> {
+        let mask = layer.to_copper_mask();
+        self.areas
+            .iter()
+            .filter(move |(layers, _)| layers & mask != 0)
+            .map(|(_, area)| area)
+    }
+
+    /// Whether the pour keeps the point on one of these layers at least. A
+    /// layer the board does not have keeps nothing: a drilled pad and a pour
+    /// on `all` both name every layer there could be.
+    pub fn keeps(&self, layers: u32, at: Point) -> bool {
+        if self.areas.is_empty() {
+            return true;
+        }
+        let lost = self
+            .areas
+            .iter()
+            .filter(|(_, area)| cypcb_core::pour_shape::convex_contains(area, at))
+            .fold(0, |lost, (layers, _)| lost | layers);
+        layers & self.board & !lost != 0
+    }
+}
+
+/// The ground this pour gives up: the outline of every pour of another net
+/// that shares a layer with it and has a higher [`PourPriority`], grown by
+/// `clearance`.
+///
+/// The higher pour's outline and not its copper, so where the higher pour is
+/// itself cut away nothing is poured: less copper than KiCad leaves, never a
+/// short.
+pub fn given_up(
+    world: &mut BoardWorld,
+    zone: &Zone,
+    outline: Option<&ZoneOutline>,
+    clearance: Nm,
+) -> GivenUp {
+    use cypcb_core::pour_shape;
+
+    let pours: Vec<(u32, Zone, Option<ZoneOutline>)> = world
+        .all_zones()
+        .into_iter()
+        .filter(|(_, other, _)| other.is_copper_pour())
+        .map(|(entity, other, ring)| {
+            let priority = world.ecs().get::<PourPriority>(entity);
+            (priority.map_or(0, |p| p.0), other, ring)
+        })
+        .collect();
+    let own = pours
+        .iter()
+        .find(|(_, other, ring)| {
+            other.net == zone.net
+                && other.layer_mask == zone.layer_mask
+                && other.bounds == zone.bounds
+                && ring.as_ref() == outline
+        })
+        .map_or(0, |(priority, _, _)| *priority);
+
+    let inner = world
+        .board_info()
+        .map_or(0, |(_, stack)| stack.count.saturating_sub(2));
+    let board = (0..inner).fold(
+        Layer::TopCopper.to_copper_mask() | Layer::BottomCopper.to_copper_mask(),
+        |mask, n| mask | Layer::Inner(n).to_copper_mask(),
+    );
+
+    let mut areas = Vec::new();
+    for (priority, other, ring) in &pours {
+        let shared = other.layer_mask & zone.layer_mask;
+        if *priority <= own || other.net == zone.net || shared == 0 {
+            continue;
+        }
+        match ring {
+            // A box grown is a box, and a rectangle cut by it stays rectangles.
+            None => areas.push((shared, ring_of(pour::grown(other.bounds, clearance)))),
+            Some(ring) => areas.extend(
+                pour_shape::convex_pieces(ring.corners())
+                    .iter()
+                    .map(|piece| (shared, pour_shape::grown_piece(piece, clearance))),
+            ),
+        }
+    }
+    GivenUp { areas, board }
 }
 
 /// The rectangle a convex piece is, when it is one that sits square to the axes.
@@ -353,11 +449,13 @@ pub fn fill_outlined_zone(
         }
     }
 
-    // The rule areas that keep a pour out, taken out of the plane and its
-    // bridges alike.
-    for cut in pour_cuts(world, layer) {
-        shapes = pour_shape::cut_pieces_by(shapes, &cut);
-        spoke_shapes = pour_shape::cut_pieces_by(spoke_shapes, &cut);
+    // The rule areas that keep a pour out, and the ground of pours that come
+    // before it, taken out of the plane and its bridges alike.
+    let given_up = given_up(world, zone, Some(outline), options.clearance);
+    let cuts = pour_cuts(world, layer);
+    for cut in cuts.iter().chain(given_up.on(layer)) {
+        shapes = pour_shape::cut_pieces_by(shapes, cut);
+        spoke_shapes = pour_shape::cut_pieces_by(spoke_shapes, cut);
     }
 
     // And the board's own edge, and its cutouts.
@@ -418,10 +516,13 @@ pub fn fill_zone(
         }
     }
 
-    // The rule areas that keep a pour out. One that sits square to the axes is
-    // taken out of the rectangles as another obstacle would be, with no gap.
+    // The rule areas that keep a pour out, and the ground of pours that come
+    // before it. One that sits square to the axes is taken out of the
+    // rectangles as another obstacle would be, with no further gap.
+    let given_up = given_up(world, zone, None, options.clearance);
     let (square, slanted): (Vec<Vec<Point>>, Vec<Vec<Point>>) = pour_cuts(world, layer)
         .into_iter()
+        .chain(given_up.on(layer).cloned())
         .partition(|cut| as_rect(cut).is_some());
     for hole in square.iter().filter_map(|cut| as_rect(cut)) {
         pieces = pieces

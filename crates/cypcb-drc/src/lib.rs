@@ -337,6 +337,16 @@ fn enrich_violation_messages(violations: &mut [DrcViolation], world: &mut BoardW
         })
         .collect();
 
+    let pour_label_map: HashMap<u32, String> = world
+        .all_zones()
+        .into_iter()
+        .filter(|(_, zone, _)| zone.is_copper_pour())
+        .map(|(e, zone, _)| {
+            let net = zone.net.and_then(|net| world.net_name(net)).unwrap_or("?");
+            (e.index(), format!("pour '{}'", net))
+        })
+        .collect();
+
     // Helper: get human label for an entity
     let label = |idx: u32| -> String {
         if let Some(r) = refdes_map.get(&idx) {
@@ -352,6 +362,9 @@ fn enrich_violation_messages(violations: &mut [DrcViolation], world: &mut BoardW
             return l.clone();
         }
         if let Some(l) = teardrop_label_map.get(&idx) {
+            return l.clone();
+        }
+        if let Some(l) = pour_label_map.get(&idx) {
             return l.clone();
         }
         // Nothing in the world names this entity. Rather than invent a label,

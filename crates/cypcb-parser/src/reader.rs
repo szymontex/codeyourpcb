@@ -189,6 +189,12 @@ struct Reader<'a> {
     source: &'a str,
 }
 
+/// A number the language counts with, or `None` when it has a fraction or does
+/// not fit.
+pub(crate) fn whole(value: f64) -> Option<u32> {
+    (value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value)).then_some(value as u32)
+}
+
 impl<'a> Reader<'a> {
     fn done(&self) -> bool {
         self.at >= self.tokens.len()
@@ -1752,6 +1758,7 @@ impl<'a> Reader<'a> {
         let mut net = None;
         let mut stitch = None;
         let mut radius = None;
+        let mut priority = None;
         let mut hatch = None;
 
         while !self.done() && !self.eat(&TokenKind::RBrace) {
@@ -1816,6 +1823,13 @@ impl<'a> Reader<'a> {
                         span: Span::new(clause_start, self.behind()),
                     });
                 }
+                Some("priority") => {
+                    self.bump();
+                    match self.number().and_then(|(value, _)| whole(value)) {
+                        Some(value) => priority = Some(value),
+                        None => self.unexpected("a whole number like `1`"),
+                    }
+                }
                 Some("radius") => {
                     self.bump();
                     match self.dimension() {
@@ -1825,7 +1839,9 @@ impl<'a> Reader<'a> {
                 }
                 _ => self.unknown_property(
                     "zone",
-                    &["bounds", "layer", "net", "stitch", "radius", "hatch"],
+                    &[
+                        "bounds", "layer", "net", "stitch", "radius", "hatch", "priority",
+                    ],
                 ),
             }
         }
@@ -1844,6 +1860,7 @@ impl<'a> Reader<'a> {
             stitch,
             radius,
             hatch,
+            priority,
             span: Span::new(start, self.behind()),
         })
     }

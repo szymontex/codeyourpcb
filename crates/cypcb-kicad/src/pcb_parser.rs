@@ -29,7 +29,7 @@ use cypcb_core::{Nm, Point, Rect};
 
 use crate::frame;
 use cypcb_router::types::{RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
-use cypcb_world::components::zone::{KeepoutKind, KeepoutKinds, Zone, ZoneOutline};
+use cypcb_world::components::zone::{KeepoutKind, KeepoutKinds, PourPriority, Zone, ZoneOutline};
 use cypcb_world::components::{
     ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
     StackupSheet,
@@ -701,12 +701,17 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         if list_name(elem).as_deref() != Some("zone") {
             continue;
         }
+        let priority = pour_priority(elem);
         match parse_zone(elem, &kicad_net_map, board_origin, layer_count)? {
             ZoneImport::Carried(zone, kinds) => {
-                match kinds {
+                let is_pour = zone.is_copper_pour();
+                let entity = match kinds {
                     Some(kinds) => world.spawn_entity((zone, kinds)),
                     None => world.spawn_entity((zone,)),
                 };
+                if let (true, Some(priority)) = (is_pour, priority) {
+                    world.ecs_mut().entity_mut(entity).insert(priority);
+                }
                 zone_count += 1;
             }
             // Not a rectangle: kept as the ring of corners the file states.
@@ -715,7 +720,11 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
                 outline,
                 kinds,
             } => {
+                let is_pour = zone.is_copper_pour();
                 let entity = world.spawn_outlined_zone(zone, outline);
+                if let (true, Some(priority)) = (is_pour, priority) {
+                    world.ecs_mut().entity_mut(entity).insert(priority);
+                }
                 if let Some(kinds) = kinds {
                     world.ecs_mut().entity_mut(entity).insert(kinds);
                 }
@@ -2184,6 +2193,18 @@ fn parse_zone(
             "{label} is poured to no net, so nothing connects to it"
         ))),
     }
+}
+
+/// The `(priority N)` of a zone. KiCad writes it only when it is not 0, and a
+/// zone without one has 0.
+fn pour_priority(elem: &Sexp) -> Option<PourPriority> {
+    let list = elem.list().ok()?;
+    let node = list
+        .iter()
+        .skip(1)
+        .find(|child| list_name(child).as_deref() == Some("priority"))?;
+    let value = get_string(node.list().ok()?.get(1)?)?.parse().ok()?;
+    (value != 0).then_some(PourPriority(value))
 }
 
 /// A zone whose outline is not a rectangle.
