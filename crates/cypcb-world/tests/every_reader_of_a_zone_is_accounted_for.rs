@@ -41,6 +41,7 @@ const READERS: &[(&str, Reads)] = &[
     // The readers that act on an outline.
     ("crates/cypcb-autoroute/src/clearance_field.rs", Reads::Outline),
     ("crates/cypcb-autoroute/src/grid.rs", Reads::Outline),
+    ("crates/cypcb-autoroute/src/legal/poured.rs", Reads::Outline),
     ("crates/cypcb-autoroute/src/via_optimizer.rs", Reads::Outline),
     ("crates/cypcb-drc/src/rules/mod.rs", Reads::Outline),
     ("crates/cypcb-kicad/src/board_writer.rs", Reads::Outline),

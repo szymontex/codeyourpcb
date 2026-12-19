@@ -104,6 +104,27 @@ fn a_pour_cut_in_two_is_joined_under_the_cut() {
     assert!(laid < 4.0, "{laid} mm of track");
 }
 
+/// The same cut with a pour on each side of the board. A via of the file on
+/// either side of the cut, with no pad of its own, joins the two pours it
+/// stands in, and then nothing is left to lay.
+#[test]
+fn a_via_of_the_file_joins_the_pours_it_stands_in() {
+    let both = board(SPOKES, &WALL).replace(
+        "(layer \"F.Cu\") (hatch",
+        "(layers \"F.Cu\" \"B.Cu\") (hatch",
+    );
+    let via = |x: f64| {
+        format!("(via (at {x} 8) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 1)) ")
+    };
+    let vias = format!("{}{}(gr_rect", via(8.0), via(12.0));
+    for (source, laid) in [(both.replace("(gr_rect", &vias), 0), (both, 2)] {
+        let routed = route(&source);
+        assert_eq!(routed.status, RoutingStatus::Complete);
+        assert_eq!(routed.vias.len(), laid);
+        assert_eq!(routed.routes.is_empty(), laid == 0);
+    }
+}
+
 /// A gap of 1 mm between two tracks lets a pour through that keeps 0.2 mm, and
 /// stops one that keeps 0.5 mm or pours nothing narrower than 0.7 mm.
 #[test]

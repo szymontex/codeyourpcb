@@ -585,7 +585,14 @@ impl RouteCommand {
         // round it. Read as the checker reads the written file
         // (`board_source::load_kicad`), so the board the router and repair
         // measure is the board the DRC line afterwards is about.
-        let file_copper_seen = parsed.reference_routes.is_some() && !self.ignore_board_copper;
+        // A pour is copper of the file too: one that holds every pad of its net
+        // leaves nothing to lay on a board with no track at all.
+        let poured = world
+            .all_zones()
+            .iter()
+            .any(|(_, zone, _)| zone.is_copper_pour() && zone.net.is_some());
+        let file_copper_seen =
+            (parsed.reference_routes.is_some() || poured) && !self.ignore_board_copper;
         if let (Some(routes), false) = (&parsed.reference_routes, self.ignore_board_copper) {
             cypcb_router::apply_routes_as(
                 &mut world,
