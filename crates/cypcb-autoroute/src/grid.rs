@@ -1419,11 +1419,14 @@ impl RoutingGrid {
                     if owner != u32::MAX && owner != net_id {
                         continue; // Another net's copper - leave it alone
                     }
-                    let flag = if cx == nx as u32 && cy == ny as u32 {
-                        CELL_TRACE
-                    } else {
-                        CELL_HALO
-                    };
+                    let on_path = cx == nx as u32 && cy == ny as u32;
+                    let fixed = self.fixed_net[layer * self.plane + idx];
+                    if !on_path && fixed != u32::MAX && fixed != net_id {
+                        // Copper the board already carries, and not this net's.
+                        // Owning the cell would let the net through it.
+                        continue;
+                    }
+                    let flag = if on_path { CELL_TRACE } else { CELL_HALO };
                     self.layers[layer * self.plane + idx] |= flag;
                     self.net_map[layer * self.plane + idx] = net_id;
                     marked.push((cx, cy, nl));
@@ -1517,8 +1520,7 @@ impl RoutingGrid {
             }
             let idx = (y as usize) * (self.width as usize) + (x as usize);
             if self.net_map[layer * self.plane + idx] == net_id {
-                self.net_map[layer * self.plane + idx] = u32::MAX;
-                self.layers[layer * self.plane + idx] &= !(CELL_TRACE | CELL_HALO);
+                self.take_up(layer * self.plane + idx);
             }
         }
     }
@@ -1530,11 +1532,22 @@ impl RoutingGrid {
             let h = self.height as usize;
             for idx in 0..(w * h) {
                 if self.net_map[layer * self.plane + idx] == net_id {
-                    self.net_map[layer * self.plane + idx] = u32::MAX;
-                    // Clear the trace bits but keep other obstacle flags
-                    self.layers[layer * self.plane + idx] &= !(CELL_TRACE | CELL_HALO);
+                    self.take_up(layer * self.plane + idx);
                 }
             }
+        }
+    }
+
+    /// Take a route off one cell and leave what was there before it.
+    ///
+    /// A route's flag is the flag the board's own copper is marked with. Until
+    /// 2026-12-19 both went, so the first rip-up beside a via from the file
+    /// opened the via to every net after it.
+    fn take_up(&mut self, cell: usize) {
+        self.net_map[cell] = u32::MAX;
+        self.layers[cell] &= !(CELL_TRACE | CELL_HALO);
+        if self.fixed_net[cell] != u32::MAX {
+            self.layers[cell] |= CELL_TRACE;
         }
     }
 
@@ -1727,6 +1740,51 @@ mod tests {
         assert!(grid.is_free(1, 1, 0), "net 7's own cell is released");
         assert_eq!(grid.net_at(2, 1, 0), Some(9), "net 9 keeps its cell");
         assert!(!grid.is_free(2, 1, 0));
+    }
+
+    /// A via of net 1 from the file, two cells in radius, at (10, 10).
+    fn a_grid_with_a_via_from_the_file() -> RoutingGrid {
+        let mut grid = make_test_grid(20, 20, 100_000, 1);
+        grid.mark_obstacle(10, 10, 0, 2, CELL_TRACE);
+        grid.claim_fixed_disc(10, 10, 0, 2, 1);
+        grid
+    }
+
+    #[test]
+    fn a_route_beside_copper_from_the_file_does_not_take_it_over() {
+        let mut grid = a_grid_with_a_via_from_the_file();
+        // Row 13 is clear of the via; the halo of a route there is not.
+        let beside: Vec<(u16, u16, u8)> = (5..15).map(|x| (x, 13, 0)).collect();
+
+        let marked = grid.mark_route_footprint(&beside, 2, 1);
+
+        assert_eq!(grid.net_at(10, 12, 0), None, "the via's cell is the via's");
+        assert!(!marked.contains(&(10, 12, 0)));
+        assert_eq!(grid.net_at(7, 12, 0), Some(2), "the halo stands elsewhere");
+        // The via's own net may hold it.
+        assert!(grid
+            .mark_route_footprint(&[(10, 8, 0)], 1, 1)
+            .contains(&(10, 9, 0)));
+    }
+
+    #[test]
+    fn taking_up_a_route_leaves_the_copper_from_the_file() {
+        let across: Vec<(u16, u16, u8)> = (5..15).map(|x| (x, 10, 0)).collect();
+        for one_by_one in [true, false] {
+            let mut grid = a_grid_with_a_via_from_the_file();
+            let marked = grid.mark_route_footprint(&across, 1, 1);
+            if one_by_one {
+                grid.clear_cells(&marked, 1);
+            } else {
+                grid.clear_route(1);
+            }
+            assert!(!grid.is_free(10, 10, 0), "the via is still copper");
+            assert!(!grid.is_free_ignoring_halo(10, 10, 0));
+            assert!(grid.is_own_fixed_copper(10, 10, 0, 1), "and net 1's");
+            assert_eq!(grid.net_at(10, 10, 0), None);
+            assert!(grid.is_free(6, 10, 0), "the route beside it is gone");
+            assert!(grid.is_free(6, 11, 0), "and so is its halo");
+        }
     }
 
     #[test]
