@@ -614,10 +614,13 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         {
             // Copper on no net carries no `NetId`: the checker reads a missing
             // component as "belongs to no net", which is what it is.
-            match trace.net_id {
-                Some(net_id) => world.spawn_entity((trace, net_id, curve)),
-                None => world.spawn_entity((trace, curve)),
+            let track = match trace.net_id {
+                Some(net_id) => world.spawn_entity((trace, net_id)),
+                None => world.spawn_entity((trace,)),
             };
+            if let Some(curve) = curve {
+                world.ecs_mut().entity_mut(track).insert(curve);
+            }
             arc_count += 1;
         }
     }
@@ -2493,7 +2496,7 @@ fn parse_segment(
 ///
 /// Comes back as the copper this model holds - the chords the curve flattens
 /// into - and the curve itself, so a board that arrives with a curve leaves
-/// with one.
+/// with one. Three points in a line are a straight track with no curve.
 #[allow(clippy::type_complexity)]
 fn parse_track_arc(
     sexp: &Sexp,
@@ -2503,7 +2506,7 @@ fn parse_track_arc(
 ) -> Result<
     Option<(
         cypcb_world::components::trace::Trace,
-        cypcb_world::components::trace::Curve,
+        Option<cypcb_world::components::trace::Curve>,
     )>,
     KicadPcbError,
 > {
@@ -2579,13 +2582,14 @@ fn parse_track_arc(
     let (Some(start), Some(mid), Some(end)) = (start, mid, end) else {
         return Ok(None);
     };
-    // Three points that are not on one circle describe no arc. Refusing beats
-    // spawning copper along a curve of radius near infinity.
-    let Some(arc) = cypcb_world::arc::Arc::through(start, mid, end) else {
-        return Ok(None);
+    // Three points that describe no arc are still a track, and KiCad draws it
+    // straight from end to end.
+    let arc = cypcb_world::arc::Arc::through(start, mid, end);
+    let points = match &arc {
+        Some(arc) => arc.flatten(cypcb_world::arc::Arc::DEFAULT_TOLERANCE),
+        None if start == end => return Ok(None),
+        None => vec![start, end],
     };
-
-    let points = arc.flatten(cypcb_world::arc::Arc::DEFAULT_TOLERANCE);
     let segments: Vec<cypcb_world::components::trace::TraceSegment> = points
         .windows(2)
         .map(|pair| cypcb_world::components::trace::TraceSegment::new(pair[0], pair[1]))
@@ -2603,10 +2607,10 @@ fn parse_track_arc(
             locked: false,
             source: cypcb_world::components::trace::TraceSource::Manual,
         },
-        cypcb_world::components::trace::Curve {
+        arc.map(|arc| cypcb_world::components::trace::Curve {
             centre: arc.centre,
             sweep_millideg: arc.sweep_millideg,
-        },
+        }),
     )))
 }
 
