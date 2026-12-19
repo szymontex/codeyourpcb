@@ -61,9 +61,12 @@ fn routed(filename: &str, variant: &str, repair_passes: u32) -> (RoutingResult, 
     (result, RankKey::of(0, &score))
 }
 
-/// `multi_ic` routed with the default variant, repaired, ranks ahead of itself:
-/// 56 shorts to 45 when this was written. An attempt that routes nothing never
-/// can.
+/// `stm32_breakout` routed with the default variant, repaired, ranks ahead of
+/// itself: 50 shorts to 32. An attempt that routes nothing never can.
+///
+/// It was `multi_ic` until 2026-12-19, 56 shorts to 45 at first. With the through
+/// holes its house drills, that variant's 52 shorts stay 52, and ten others of it
+/// are still repaired.
 ///
 /// This was `shift_driver` with `Priced Via Rings Near Holes` (11 violations to
 /// 8) until the board edge became an obstacle to the router. The first route of
@@ -74,8 +77,8 @@ fn routed(filename: &str, variant: &str, repair_passes: u32) -> (RoutingResult, 
 #[test]
 fn a_repaired_board_ranks_ahead_of_the_board_it_repaired() {
     let variant = "PathFinder Default";
-    let (plain, before) = routed("multi_ic.kicad_pcb", variant, 0);
-    let (repaired, after) = routed("multi_ic.kicad_pcb", variant, 2);
+    let (plain, before) = routed("stm32_breakout.kicad_pcb", variant, 0);
+    let (repaired, after) = routed("stm32_breakout.kicad_pcb", variant, 2);
 
     assert!(
         !repaired.routes.is_empty(),

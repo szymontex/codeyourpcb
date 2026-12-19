@@ -201,7 +201,8 @@ fn what_is_added_is_not_drawn_on_top_of_what_is_there() {
             "multi_ic.kicad_pcb",
             [ViolationKind::HoleToHole, ViolationKind::NetSplit],
         ),
-        [11, 2]
+        // 11 and 2 until 2026-12-19, with blind vias its house does not drill.
+        [4, 5]
     );
 }
 

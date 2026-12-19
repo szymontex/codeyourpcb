@@ -217,11 +217,9 @@ fn the_smoother_is_not_where_they_come_from() {
         .collect();
     assert_eq!(
         unmeasured_by_smoother,
-        [
-            "led_blink.kicad_pcb",
-            "stm32_breakout.kicad_pcb",
-            "multi_ic.kicad_pcb"
-        ],
+        // `multi_ic` was the third until 2026-12-19, when its vias became the
+        // through holes its house drills and the board came out another one.
+        ["led_blink.kicad_pcb", "stm32_breakout.kicad_pcb"],
         "the boards where the smoother leaves more junctions the rule does not \
          measure than the search does"
     );

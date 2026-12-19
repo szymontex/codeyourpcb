@@ -133,7 +133,7 @@ pub use trace_width::MinTraceWidthRule;
 pub use unrouted_pin::{net_pads, pads_on_no_net, NetPad, UnroutedPinRule};
 pub use via_diameter::ViaDiameterRule;
 pub use via_drill::ViaDrillRule;
-pub use via_span::ViaSpanRule;
+pub use via_span::{drills_span, ViaSpanRule};
 pub use zone_overlap::ZoneOverlapRule;
 
 /// A single DRC rule that can be executed against a board.

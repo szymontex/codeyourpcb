@@ -168,8 +168,7 @@ pub fn convert_to_route_segments(
 
     for tr in &simplified.transitions {
         let pos = grid.grid_to_nm(tr.position.0 as u32, tr.position.1 as u32);
-        let from = index_to_layer(tr.from_layer as usize);
-        let to = index_to_layer(tr.to_layer as usize);
+        let (from, to) = grid.via_span(tr.from_layer, tr.to_layer);
         vias.push(ViaPlacement::new(net_id, pos, via_drill, from, to));
     }
 

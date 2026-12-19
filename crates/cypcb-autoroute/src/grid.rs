@@ -13,6 +13,8 @@
 use std::collections::HashMap;
 
 use cypcb_core::{Nm, Point, Rect};
+use cypcb_drc::rules::drills_span;
+use cypcb_drc::DesignRules;
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::components::rotate_about_origin;
 use cypcb_world::components::trace::Via;
@@ -104,6 +106,10 @@ pub struct RoutingGrid {
     /// `layer * plane + y * width + x`, which is one bounds check, one load,
     /// and a board that a cache line can walk.
     plane: usize,
+    /// The via drilled for a step from one routing layer to another,
+    /// `via_spans[from * layer_count + to]`. Empty when the span is the step
+    /// itself, as on a board of two layers.
+    via_spans: Vec<(Layer, Layer)>,
     /// Occupancy, `layers[layer * plane + y * width + x]`.
     layers: Vec<u8>,
     /// Per-cell net ownership for dynamic route tracking, or `u32::MAX`.
@@ -255,6 +261,7 @@ impl RoutingGrid {
             origin_y: 0,
             layer_count: routing_layers,
             plane: cell_count,
+            via_spans: drilled_spans(world, rules, routing_layers),
             layers: layers_vec,
             net_map,
             pad_net,
@@ -758,15 +765,9 @@ impl RoutingGrid {
         };
 
         for via in &vias {
-            let (Some(from), Some(to)) = (
-                layer_to_index(via.start_layer),
-                layer_to_index(via.end_layer),
-            ) else {
-                continue;
-            };
             let half_ring_nm = via.outer_diameter.raw() / 2;
             let ring_cells = ((half_ring_nm + self.resolution - 1) / self.resolution) as u32;
-            for layer in self.layers_in(self.via_layers(from as u8, to as u8)) {
+            for layer in self.layers_in(self.copper_layers(via.start_layer, via.end_layer)) {
                 self.mark_obstacle_at_nm(
                     via.position.x.raw(),
                     via.position.y.raw(),
@@ -959,13 +960,7 @@ impl RoutingGrid {
 
     /// The cells inside a placed via's ring, on every layer its hole passes.
     pub fn copper_cells_of_via(&self, via: &Via) -> Vec<(u16, u16, u8)> {
-        let (Some(from), Some(to)) = (
-            layer_to_index(via.start_layer),
-            layer_to_index(via.end_layer),
-        ) else {
-            return Vec::new();
-        };
-        self.layers_in(self.via_layers(from as u8, to as u8))
+        self.layers_in(self.copper_layers(via.start_layer, via.end_layer))
             .flat_map(|layer| {
                 self.copper_cells_within(
                     via.position,
@@ -1450,9 +1445,29 @@ impl RoutingGrid {
     /// joins and nothing between, so a route on an inner layer could run
     /// through the barrel of a via that passed it.
     pub fn via_layers(&self, from: u8, to: u8) -> u32 {
+        let (start, end) = self.via_span(from, to);
+        self.copper_layers(start, end)
+    }
+
+    /// The layers a via is drilled between to take a route from one routing
+    /// layer to another: the shortest span the build drills that has both.
+    ///
+    /// Until 2026-12-19 it was the two layers of the step, whatever the rules
+    /// said of blind vias, and `check` refused 128 vias the router had drawn on
+    /// 6 of 102 boards.
+    pub fn via_span(&self, from: u8, to: u8) -> (Layer, Layer) {
+        self.via_spans
+            .get(from as usize * self.layer_count as usize + to as usize)
+            .copied()
+            .unwrap_or_else(|| (index_to_layer(from as usize), index_to_layer(to as usize)))
+    }
+
+    /// Every routing layer a hole between these two has copper on, one bit per
+    /// routing index.
+    fn copper_layers(&self, start: Layer, end: Layer) -> u32 {
         let mut via = Via::new(Point::from_mm(0.0, 0.0), NetId::new(0));
-        via.start_layer = index_to_layer(from as usize);
-        via.end_layer = index_to_layer(to as usize);
+        via.start_layer = start;
+        via.end_layer = end;
         let copper = via.copper_mask();
         (0..self.layer_count)
             .filter(|&index| copper & index_to_layer(index as usize).to_copper_mask() != 0)
@@ -1636,6 +1651,54 @@ pub fn index_to_layer(index: usize) -> Layer {
     }
 }
 
+/// For each step between two routing layers, the via a build drills for it:
+/// the shortest span holding both that [`drills_span`] allows, the upper one of
+/// two equals. A build that drills none of them gets the through hole.
+fn drilled_spans(
+    world: &BoardWorld,
+    rules: &dyn RoutingRuleSet,
+    layer_count: u8,
+) -> Vec<(Layer, Layer)> {
+    if layer_count < 3 {
+        return Vec::new();
+    }
+    let rules = DesignRules::from_constraints(rules.constraints_for_net(0));
+    let pairs = world
+        .stackup()
+        .map(|stackup| stackup.drill_pairs.clone())
+        .unwrap_or_default();
+    let count = layer_count as usize;
+    // Where a routing layer lies in the stack, and what lies there.
+    let depth = |index: usize| match index {
+        0 => 0,
+        1 => count - 1,
+        n => n - 1,
+    };
+    let at = |depth: usize| match depth {
+        0 => Layer::TopCopper,
+        d if d == count - 1 => Layer::BottomCopper,
+        d => Layer::Inner((d - 1) as u8),
+    };
+    let drilled = |upper: usize, lower: usize| {
+        (0..=upper)
+            .flat_map(|start| (lower..count).map(move |end| (start, end)))
+            .filter(|&(start, end)| drills_span((at(start), at(end)), count, &rules, &pairs))
+            .min_by_key(|&(start, end)| (end - start, start))
+            .unwrap_or((0, count - 1))
+    };
+    (0..count * count)
+        .map(|step| (depth(step / count), depth(step % count)))
+        .map(|(from, to)| {
+            let (start, end) = drilled(from.min(to), from.max(to));
+            if from <= to {
+                (at(start), at(end))
+            } else {
+                (at(end), at(start))
+            }
+        })
+        .collect()
+}
+
 /// Create a minimal grid for unit testing (no board needed).
 pub fn make_test_grid(width: u32, height: u32, resolution_nm: i64, layers: u8) -> RoutingGrid {
     let cell_count = (width as usize) * (height as usize);
@@ -1648,6 +1711,7 @@ pub fn make_test_grid(width: u32, height: u32, resolution_nm: i64, layers: u8) -
         origin_y: 0,
         layer_count: layers,
         plane: cell_count,
+        via_spans: Vec::new(),
         layers: vec![CELL_FREE; total],
         net_map: vec![u32::MAX; total],
         pad_net: vec![u32::MAX; total],
