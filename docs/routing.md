@@ -10,8 +10,8 @@ Read this before changing anything in `crates/cypcb-autoroute`.
 ## The router that lays no short
 
 Since 2026-12-19 one run (`route --fast`, `score`, the viewer's `auto_route`)
-uses `LegalStrategy` (`legal.rs`), and `route` ranks it with the others under
-the name `Keeps Clear`. `PathFinder`, which the rest of this page is about,
+uses `LegalStrategy` (`legal.rs`), and `route` routes it first, under the name
+`Keeps Clear`. `PathFinder`, which the rest of this page is about,
 starts from every net laid across every other and bids them apart; what it has
 not settled at the end is a short. This one never lays a path that does not keep
 its distance:
@@ -51,6 +51,30 @@ checker asks the largest clearance of a part's nets round every pad of the part,
 so `mains-sequencer` keeps 57 clearance rows round its relays, with every track
 at least its own class away from every pad
 (`the_mains_board_keeps_each_class_from_the_pads_of_the_others`).
+
+### When the search stops
+
+`cypcb route` ends after `Keeps Clear` when two things hold
+(`generate_until_clean`): every net is joined, and the checker finds no more on
+the board than it finds with the router's copper off it, open pins aside. No
+other variant can then leave fewer findings. Otherwise all nineteen are routed
+and ranked as before, and `--variants` asks for that whatever the first one did.
+
+Being whole is not enough to stop on. Measured on 2026-12-19 on the 153 boards
+that nineteen variants finish inside a minute:
+
+| | boards | all nineteen | now | findings |
+|---|---|---|---|---|
+| the search stopped | 138 | 320 s | 49 s | the same on every board |
+| the search went on | 15 | 177 s | 178 s | the same on every board |
+
+On four of the 15 another variant leaves fewer findings than `Keeps Clear`, 8 in
+all: acid traps, a pad entry and islands of a pour.
+
+What is given up is the rest of the composite. On eight of the 138 another
+variant scored better with the same findings, by 1 to 43 points, and the larger
+part of it is layer balance: a short board laid on one layer is charged for not
+using the other.
 
 ## Every figure measured before 2026-09-25 was taken on a mirror image
 

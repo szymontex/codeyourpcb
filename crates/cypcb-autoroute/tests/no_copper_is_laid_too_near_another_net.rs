@@ -7,6 +7,9 @@
 
 use std::path::Path;
 
+use cypcb_autoroute::variant::{
+    default_variant_configs, generate_until_clean, generate_variants, VariantResult, KEEPS_CLEAR,
+};
 use cypcb_autoroute::{route_board, AutorouteConfig};
 use cypcb_core::{Nm, Point, Rect};
 use cypcb_drc::presets::DesignRules;
@@ -413,4 +416,77 @@ fn a_layer_change_is_drilled_through_and_wide_enough() {
         assert!(ends.contains(&Layer::TopCopper) && ends.contains(&Layer::BottomCopper));
         assert!(via.outer_diameter >= Nm::from_mm(0.45), "{via:?}");
     }
+}
+
+/// Search the board with two variants, the one that keeps clear listed last,
+/// and say what came back and how many rows the checker finds after it.
+fn searched(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    until_clean: bool,
+) -> (Vec<VariantResult>, usize) {
+    world.set_footprints(library.clone());
+    world.rebuild_spatial_index_from_library(library);
+    let preset = preset_for_world(RulesPreset::JlcpcbStandard2Layer, world);
+    let rules = ruleset_for_world(preset, world);
+    let judge = DesignRules::from_constraints(&preset.constraints());
+    let mut configs = default_variant_configs();
+    configs.retain(|c| [KEEPS_CLEAR, "PathFinder Default"].contains(&c.name.as_str()));
+    assert_eq!(configs.len(), 2);
+    assert_eq!(configs[1].name, KEEPS_CLEAR);
+    let search = if until_clean {
+        generate_until_clean
+    } else {
+        generate_variants
+    };
+    let results = search(world, library, &rules, &judge, &configs);
+    world.rebuild_spatial_index_from_library(library);
+    let rows = run_drc(world, &judge).violations.len();
+    (results, rows)
+}
+
+#[test]
+fn the_search_stops_at_a_board_with_nothing_left_to_win() {
+    let clean = [(Some("A"), 5.0, 10.0), (Some("A"), 35.0, 10.0)];
+    // A pad 0.05 mm from the edge is there whatever the router does.
+    let by_the_edge = [(Some("A"), 5.0, 0.35), (Some("A"), 35.0, 10.0)];
+    for (at, rows_of_the_board) in [(clean, 0), (by_the_edge, 1)] {
+        let (mut world, library) = pads(&at, 2);
+        let (results, rows) = searched(&mut world, &library, true);
+        assert_eq!(results.len(), 1, "{rows_of_the_board}");
+        assert_eq!(results[0].name, KEEPS_CLEAR);
+        // The copper is on the board, and the pins are joined by it.
+        assert!(!results[0].routes.is_empty());
+        assert_eq!(rows, rows_of_the_board);
+        assert_eq!(results[0].score.drc_violations as usize, rows);
+
+        let (mut world, library) = pads(&at, 2);
+        let (every, _) = searched(&mut world, &library, false);
+        assert_eq!(every.len(), 2, "the whole search stops nowhere");
+    }
+}
+
+#[test]
+fn the_search_goes_on_where_a_pin_is_open() {
+    let at = [5.0, 12.0, 30.0].map(|x| (Some("A"), x, 10.0));
+    let (mut world, library) = pads(&at, 2);
+    keepout(&mut world, (11.0, 9.0), (13.0, 11.0));
+    let (results, _) = searched(&mut world, &library, true);
+    assert_eq!(results.len(), 2);
+}
+
+/// `plane_board` comes out whole with one finding of the router's own, and
+/// without copper it has more open pins than that.
+#[test]
+fn the_search_goes_on_where_the_router_left_a_finding() {
+    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../tests/fixtures/benchmark/plane_board.kicad_pcb");
+    let board = parse_kicad_pcb(&file).expect("the fixture reads");
+    let (mut world, library) = (board.world, board.library);
+    let (results, rows) = searched(&mut world, &library, true);
+    assert_eq!(results.len(), 2);
+    let kept = results.iter().find(|r| r.name == KEEPS_CLEAR);
+    let kept = kept.expect("the router that keeps clear routes it");
+    assert_eq!((kept.incomplete(), kept.score.drc_violations), (0, 1));
+    assert!(rows <= 1, "the best of the two is on the board: {rows}");
 }

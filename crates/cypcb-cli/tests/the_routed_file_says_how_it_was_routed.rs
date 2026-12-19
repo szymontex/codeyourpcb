@@ -62,7 +62,7 @@ fn ranked() -> String {
 #[test]
 fn a_best_of_run_names_the_variant_it_kept() {
     let board = scratch("variants");
-    let (said, written) = route(&board, &[]);
+    let (said, written) = route(&board, &["--variants"]);
 
     // Whatever won on the day, the file has to name the same one the run did.
     let chosen = said
@@ -84,6 +84,27 @@ fn a_best_of_run_names_the_variant_it_kept() {
         written.contains(&format!("best of {}", ranked())),
         "and how many it was chosen from:\n{written}"
     );
+}
+
+#[test]
+fn a_search_that_stopped_says_so_and_claims_no_ranking() {
+    let board = scratch("stopped");
+    let (said, written) = route(&board, &[]);
+    assert!(said.contains("Chose Keeps Clear"), "{said}");
+    assert!(
+        said.contains("the other 18 variants were not routed"),
+        "{said}"
+    );
+
+    let header = written
+        .lines()
+        .find(|line| line.contains("produced by"))
+        .expect("the file says how it was routed");
+    assert!(
+        header.contains("`Keeps Clear`, which left nothing to improve on"),
+        "{header}"
+    );
+    assert!(!header.contains("best of"), "{header}");
 }
 
 #[test]

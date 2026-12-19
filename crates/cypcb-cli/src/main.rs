@@ -63,16 +63,17 @@ enum Commands {
     Check(commands::CheckCommand),
     /// Route a .cypcb or .kicad_pcb board with the built-in autorouter
     ///
-    /// Nineteen variants are routed and the best is kept: each is a different
-    /// cost model, they are scored on the board in front of them, and the
-    /// winner is named on the way out - `Chose Keeps Clear`. That is the
-    /// search, and it is what makes a run take as long as it does.
+    /// Nineteen variants are there to route a board with, each a different cost
+    /// model. The one that lays no copper nearer than the rules allow goes
+    /// first. When it joins every net and adds no finding, it is kept and the
+    /// run ends. Otherwise all of them are routed, scored on the board in front
+    /// of them, and the best is kept. The winner is named on the way out:
+    /// `Chose Keeps Clear`. `--variants` routes all of them whatever the first
+    /// one did.
     ///
-    /// `--fast` routes once instead, with the variant that lays no copper
-    /// nearer than the rules allow, which is the same thing `score` does. Two commands routing one board therefore
-    /// answer differently unless both are told to run once, and this page and
-    /// `score`'s say so rather than leaving a reader to compare two numbers
-    /// that were never the same measurement.
+    /// `--fast` routes once and keeps that, whole or not, which is the same
+    /// thing `score` does. Two commands routing one board can therefore answer
+    /// differently unless both are told to run once.
     Route(commands::RouteCommand),
     /// Export a .cypcb or .kicad_pcb board to manufacturing files
     ///

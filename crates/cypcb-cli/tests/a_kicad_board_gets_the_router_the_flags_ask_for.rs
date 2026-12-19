@@ -106,26 +106,34 @@ fn the_two_ways_do_not_produce_the_same_file_by_accident() {
     // for byte the same 945 segments and 119 vias on `multi_ic`.
     //
     // `led_blink` is small enough that both ways may well find the same
-    // routing, so this asserts the weaker thing that still bites: each way
-    // writes a board with copper in it, and the run without `--fast` scored
-    // more than one candidate.
+    // routing, so this asserts what still bites: each way writes a board with
+    // copper in it, `--variants` scores every variant there is, and a run with
+    // no flag stops at the first when that one leaves nothing to improve on.
+    let every_board = scratch_copy("compare-variants");
+    let every_out = route(&every_board, &["--variants"]);
     let default_board = scratch_copy("compare-default");
     let default_out = route(&default_board, &[]);
     let fast_board = scratch_copy("compare-fast");
     route(&fast_board, &["--fast"]);
 
-    let ranked = default_out
-        .lines()
-        .filter(|line| {
-            line.trim_start().starts_with(char::is_numeric) && line.contains("composite")
-        })
-        .count();
-    assert!(
-        ranked >= 2,
-        "best-of-N has to score more than one candidate and say so:\n{default_out}"
+    let ranked = |out: &str| {
+        out.lines()
+            .filter(|line| {
+                line.trim_start().starts_with(char::is_numeric) && line.contains("composite")
+            })
+            .count()
+    };
+    let there_are = cypcb_autoroute::variant::default_variant_configs().len();
+    assert!(there_are > 1);
+    assert_eq!(
+        ranked(&every_out),
+        there_are,
+        "`--variants` has to score every candidate and say so:\n{every_out}"
     );
+    assert_eq!(ranked(&default_out), 1, "{default_out}");
+    assert!(!every_out.contains("were not routed"), "{every_out}");
 
-    for board in [&default_board, &fast_board] {
+    for board in [&every_board, &default_board, &fast_board] {
         let routed = std::fs::read_to_string(board.with_extension("routed.kicad_pcb"))
             .expect("a routed board is readable");
         assert!(

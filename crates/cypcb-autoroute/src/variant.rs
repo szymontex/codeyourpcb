@@ -683,6 +683,71 @@ pub fn generate_variants(
     design_rules: &DesignRules,
     configs: &[VariantConfig],
 ) -> Vec<VariantResult> {
+    let order: Vec<&VariantConfig> = configs.iter().collect();
+    search(world, library, rules, design_rules, &order, false)
+}
+
+/// [`generate_variants`], except that the router that keeps clear goes first
+/// and the search ends there when no other variant could leave fewer findings.
+///
+/// That is a board with every net joined and not one finding more than it had
+/// with no copper of the router on it. What the others could still win is the
+/// rest of the composite: length, vias, bends and how evenly the layers are
+/// used. [`generate_variants`] is for whoever wants those compared.
+///
+/// Being whole is not enough to stop on. Measured on 2026-12-19 over 153
+/// boards, another variant left fewer findings on four of the boards `Keeps
+/// Clear` had joined: an acid trap, a pad entry and islands of a pour.
+pub fn generate_until_clean(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    rules: &dyn RoutingRuleSet,
+    design_rules: &DesignRules,
+    configs: &[VariantConfig],
+) -> Vec<VariantResult> {
+    let (first, rest): (Vec<_>, Vec<_>) = configs
+        .iter()
+        .partition(|config| config.strategy == StrategyKind::Legal);
+    let order = [first, rest].concat();
+    search(world, library, rules, design_rules, &order, true)
+}
+
+/// Whether the board a variant left has every net joined and no finding the
+/// board has not got without the router's copper.
+///
+/// Takes the router's copper off the board to count those, and leaves it off.
+fn nothing_left_to_win(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    design_rules: &DesignRules,
+    unrouted: usize,
+    score: &RoutingScore,
+) -> bool {
+    if unrouted > 0 || score.unrouted_pins > 0 || score.net_splits > 0 {
+        return false;
+    }
+    if score.drc_violations == 0 {
+        return true;
+    }
+    clear_autorouted_traces(world);
+    rebuild_spatial_index(world, library);
+    let bare = score_board(world, design_rules, &ScoreWeights::default());
+    // The pins and nets with no copper yet are what the router was there for.
+    let its_own = bare.drc_violations - bare.unrouted_pins - bare.net_splits;
+    score.drc_violations <= its_own
+}
+
+/// Route the board with each of `configs` in turn, rank what came back and
+/// leave the best on the board. With `stop_when_clean` the turn ends at the
+/// first board [`nothing_left_to_win`] is true of.
+fn search(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    rules: &dyn RoutingRuleSet,
+    design_rules: &DesignRules,
+    configs: &[&VariantConfig],
+    stop_when_clean: bool,
+) -> Vec<VariantResult> {
     let _span = tracing::info_span!("generate_variants", count = configs.len()).entered();
 
     #[cfg(not(target_arch = "wasm32"))]
@@ -760,6 +825,14 @@ pub fn generate_variants(
         });
 
         drop(variant_span);
+
+        if stop_when_clean
+            && results.last().is_some_and(|last| {
+                nothing_left_to_win(world, library, design_rules, last.unrouted, &last.score)
+            })
+        {
+            break;
+        }
     }
 
     rank_best_first(&mut results);
