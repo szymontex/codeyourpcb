@@ -424,6 +424,14 @@ impl ExportCommand {
                 );
             }
 
+            if !report.accepted.is_empty() {
+                eprintln!(
+                    "The design accepts {} finding(s). Run `cypcb check {}` to read them and why.",
+                    report.accepted.len(),
+                    self.input.display()
+                );
+            }
+
             if shorts > 0 {
                 if self.force {
                     eprintln!(

@@ -41,5 +41,6 @@ pub use pcb_parser::{
     KicadPcbMetadata, KicadPcbParseResult, BENCHMARKS,
 };
 pub use project::{
-    fab_of_project, nets_of_project, rules_of_project, write_project, ProjectExtras, ProjectRules,
+    exclusions_of_project, fab_of_project, nets_of_project, rules_of_project, write_project,
+    ProjectExtras, ProjectRules,
 };

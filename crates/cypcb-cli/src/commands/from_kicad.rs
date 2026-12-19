@@ -151,6 +151,34 @@ impl FromKicadCommand {
             }
         }
 
+        // What KiCad's checker was told to leave out, so a person who put a
+        // finding aside there is not surprised to meet it here.
+        {
+            let project = self.file.with_extension("kicad_pro");
+            let excluded = std::fs::read_to_string(&project)
+                .map(|text| cypcb_kicad::exclusions_of_project(&text))
+                .unwrap_or_default();
+            if !excluded.is_empty() {
+                let mut named: Vec<String> = excluded
+                    .iter()
+                    .map(|(kind, comment)| match comment.trim() {
+                        "" => kind.clone(),
+                        why => format!("{kind}: \"{why}\""),
+                    })
+                    .collect();
+                named.sort();
+                named.dedup();
+                eprintln!(
+                    "Warning: {} excludes {} finding(s) of KiCad's checker ({}). They are not \
+                     carried: KiCad ties each to an item of its own file. A finding this \
+                     checker reports is put aside with `accept` in the design.",
+                    project.display(),
+                    excluded.len(),
+                    named.join(", ")
+                );
+            }
+        }
+
         let written = cypcb_world::dsl::board_as_dsl_reporting(&mut world);
         let source = written.source;
 

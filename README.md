@@ -113,6 +113,7 @@ An LLM can generate this, review it, refactor it, and catch mistakes — just li
 | `assert` — the design's own claims, checked | Done — `board.*`, `<part>.value` and `<net>.current/width/clearance`; anything else is reported as not checked rather than skipped |
 | Parts engine — auto component picking from JLCPCB/LCSC | Partly — a design names the part with `lcsc "C7593"`, the viewer fetches that part's real footprint, and the bill of materials carries it in JLCPCB's own `LCSC Part #` column. Picking a part for you is planned |
 | Two-sided assembly | Partly — `side bottom` on a component flips it onto the back of the board: its copper, solder mask, paste and silkscreen all move with it and the pick-and-place list says `Bottom`. The browser draws its legend in the bottom silkscreen colour and its pads on the bottom copper |
+| Findings accepted on purpose | Done - `accept "courtyard-clearance" on J1, J2 because "one shroud"` takes a finding out of the violations and keeps it in the report with its reason. See `examples/accepted-findings.cypcb` |
 | MCP server for AI agents | Done - `cypcb mcp` serves the language reference, describe, check, route, score, export and KiCad import over stdio. See `docs/mcp.md` |
 | Schematic generation from `.cypcb` | Planned |
 | Differential pairs | Declared and checked — `diffpair USB { USB_DP USB_DM }`, and the checker measures the skew between the halves against the fab's length-match tolerance. Routing them alongside each other, and the gap between them, are still planned |

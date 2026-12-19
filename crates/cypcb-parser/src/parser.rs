@@ -31,10 +31,10 @@
 //! ```
 
 use crate::ast::{
-    format_pad_number, AssertDef, AssertExpression, AssertOperand, BoardDef, ComparisonOp,
-    ComponentDef, ComponentKind, CoverageSense, CurrentUnit, CurrentValue, Definition, DiffPairDef,
-    Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
-    ImplementsClause, ImportDef, InterfaceDef, LayerCoverageDef, LayerType, ModuleDef,
+    format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
+    BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, CurrentUnit, CurrentValue,
+    Definition, DiffPairDef, Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef,
+    Identifier, ImplementsClause, ImportDef, InterfaceDef, LayerCoverageDef, LayerType, ModuleDef,
     ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef,
     PadDef, PadShape, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
     RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
@@ -186,6 +186,11 @@ impl CypcbParser {
                 "interface_definition" => {
                     if let Some(iface) = self.convert_interface_definition(source, &child, errors) {
                         definitions.push(Definition::Interface(iface));
+                    }
+                }
+                "accept_statement" => {
+                    if let Some(accept) = self.convert_accept_statement(source, &child, errors) {
+                        definitions.push(Definition::Accept(accept));
                     }
                 }
                 "import_statement" => {
@@ -1940,6 +1945,44 @@ impl CypcbParser {
 
         Some(PinDeclaration {
             name,
+            span: span_of(node),
+        })
+    }
+
+    /// Convert an accept statement node.
+    fn convert_accept_statement(
+        &self,
+        source: &str,
+        node: &Node,
+        errors: &mut Vec<ParseError>,
+    ) -> Option<AcceptDef> {
+        let finding = get_child_by_field(node, "finding")?;
+        let reason = get_child_by_field(node, "reason")?;
+        let mut subjects = Vec::new();
+        let mut cursor = node.walk();
+        for child in node.children_by_field_name("subject", &mut cursor) {
+            if let Some(net) = get_child_by_field(&child, "net") {
+                subjects.push(AcceptSubject::Net {
+                    name: net_name_of(source, &net),
+                });
+            } else if let Some(part) = get_child_by_field(&child, "part") {
+                subjects.push(AcceptSubject::Part {
+                    name: Identifier::new(node_text(source, &part), span_of(&part)),
+                });
+            } else {
+                let mut inner = child.walk();
+                let pin = child
+                    .children(&mut inner)
+                    .find(|node| node.kind() == node_kinds::PIN_REF)?;
+                subjects.push(AcceptSubject::Pin {
+                    pin: self.convert_pin_ref(source, &pin, errors)?,
+                });
+            }
+        }
+        Some(AcceptDef {
+            finding: self.convert_string_literal(source, &finding),
+            subjects,
+            reason: self.convert_string_literal(source, &reason),
             span: span_of(node),
         })
     }

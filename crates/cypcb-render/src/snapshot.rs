@@ -40,6 +40,10 @@ pub struct BoardSnapshot {
     pub nets: Vec<NetInfo>,
     /// DRC violations found after loading.
     pub violations: Vec<ViolationInfo>,
+    /// Findings the design accepts, each with its reason. Not violations, and
+    /// not hidden either.
+    #[serde(default)]
+    pub accepted: Vec<AcceptedInfo>,
     /// Copper traces (routed connections).
     pub traces: Vec<TraceInfo>,
     /// Vias (layer-to-layer connections).
@@ -295,6 +299,15 @@ pub struct ViolationInfo {
     /// 1-based column, alongside `line`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub column: Option<u32>,
+}
+
+/// A finding the design accepts, and why.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AcceptedInfo {
+    /// What the checker found.
+    pub finding: ViolationInfo,
+    /// The designer's reason.
+    pub reason: String,
 }
 
 impl ViolationInfo {
@@ -733,6 +746,7 @@ mod tests {
                 current_ma: None,
             }],
             violations: vec![],
+            accepted: vec![],
             traces: vec![],
             vias: vec![],
             ratsnest: vec![],
@@ -878,6 +892,7 @@ mod tests {
             components: vec![],
             nets: vec![],
             violations: vec![],
+            accepted: vec![],
             traces: vec![TraceInfo {
                 id: 1,
                 segments: vec![TraceSegmentInfo {

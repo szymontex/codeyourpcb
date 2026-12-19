@@ -74,6 +74,10 @@ pub struct DocumentState {
     pub parse_errors: Vec<ParseError>,
     /// DRC violations from the last check.
     pub drc_violations: Vec<DrcViolation>,
+    /// What the design accepts out of the last check, with its reasons.
+    pub accepted: Vec<cypcb_drc::Accepted>,
+    /// `accept` statements the last check found nothing for.
+    pub unmatched: Vec<cypcb_drc::Unmatched>,
     /// Semantic errors from building the board model.
     ///
     /// Collected and thrown away until now: the editor was told about parse
@@ -129,6 +133,8 @@ impl DocumentState {
             world: None,
             parse_errors: Vec::new(),
             drc_violations: Vec::new(),
+            accepted: Vec::new(),
+            unmatched: Vec::new(),
             sync_errors: Vec::new(),
             import_errors: Vec::new(),
             fab_fallback: None,
@@ -146,6 +152,8 @@ impl DocumentState {
         self.world = None;
         self.parse_errors.clear();
         self.drc_violations.clear();
+        self.accepted.clear();
+        self.unmatched.clear();
         self.sync_errors.clear();
         self.import_errors.clear();
         self.fab_fallback = None;
@@ -172,6 +180,8 @@ impl DocumentState {
         let Some(ast) = &self.ast else {
             self.world = None;
             self.drc_violations.clear();
+            self.accepted.clear();
+            self.unmatched.clear();
             self.sync_errors.clear();
             self.import_errors.clear();
             return false;
@@ -218,6 +228,8 @@ impl DocumentState {
         let rules = preset.rules();
         let drc_result = run_drc(&mut world, &rules);
         self.drc_violations = drc_result.violations;
+        self.accepted = drc_result.accepted;
+        self.unmatched = drc_result.unmatched;
 
         self.world = Some(world);
         sync_result.is_ok()

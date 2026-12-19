@@ -548,6 +548,7 @@ export class WasmPcbEngineAdapter implements PcbEngine {
       return {
         ...this.cachedSnapshot,
         violations: wasmSnapshot.violations || [],
+        accepted: wasmSnapshot.accepted || [],
       };
     }
     // Cache was invalidated — get fresh snapshot from WASM and restore net constraints
@@ -736,7 +737,7 @@ export class WasmPcbEngineAdapter implements PcbEngine {
  * Uses the same JavaScript parser as the WASM adapter.
  */
 export class MockPcbEngine implements PcbEngine {
-  private snapshot: BoardSnapshot = { board: null, components: [], nets: [], violations: [], traces: [], vias: [], ratsnest: [] };
+  private snapshot: BoardSnapshot = { board: null, components: [], nets: [], violations: [], accepted: [], traces: [], vias: [], ratsnest: [] };
   /** Footprints handed to the engine that did not come from source. */
   private registered = new Map<string, { pads: PadInfo[]; silk: SilkShape[] }>();
   /** 3D models handed to the engine, by package name. */

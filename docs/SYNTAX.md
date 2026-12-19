@@ -14,9 +14,10 @@ This document describes the syntax of the CodeYourPCB domain-specific language (
 8. [Custom Footprint Definition](#custom-footprint-definition)
 9. [Modules and Interfaces](#modules-and-interfaces)
 10. [Assertions](#assertions)
-11. [Imports](#imports)
-12. [Comments](#comments)
-13. [Units](#units)
+11. [Accepting a finding](#accepting-a-finding)
+12. [Imports](#imports)
+13. [Comments](#comments)
+14. [Units](#units)
 
 ## Version Declaration
 
@@ -1438,6 +1439,36 @@ about something it cannot read comes back as "not something the checker can
 read yet", because a statement that quietly does nothing leaves the board
 looking checked.
 
+## Accepting a finding
+
+A board sometimes breaks a rule on purpose. `accept` says which finding of the
+checker is one of those, and why:
+
+```
+accept "courtyard-clearance" on J1, J2 because "one shroud covers both"
+accept "unconnected-pin" on U1.4 because "NC in the datasheet"
+accept "trace-width" on net VREF because "stub at the test point"
+```
+
+The kind is quoted and written as `cypcb check` prints it. After `on` comes
+**every** part, pin and net the finding is about, in any order: a part by its
+name, a pin as `U1.4`, the copper of a net as `net VREF`. A finding about two
+parts is accepted by naming both, so a third part pushed against `J1` later is
+still reported. A finding about one pin is accepted by naming the pin.
+
+An accepted finding is not a violation: the board passes and is exported. It is
+still printed by every `check`, under "Accepted by the design", with the reason.
+
+- **Copper touching copper is never accepted.** No reason makes that board work.
+- **A statement that matches nothing is reported**, with what to change: a kind
+  or a part that does not exist, or a fault that has since been fixed. One left
+  behind would otherwise wait there for the next fault of the same shape.
+
+A finding about something the language has no name for - a keepout, the board's
+own edge - cannot be accepted. The statements do not travel to or from KiCad,
+which ties an exclusion to one spot on the board; `to-kicad` and `from-kicad`
+say how many were left behind.
+
 ## Imports
 
 A file can use what another file defines:
@@ -1533,6 +1564,7 @@ Complete working examples can be found in the `examples/` directory:
 - `examples/routing-test.cypcb` - Manual trace definitions
 - `examples/board-dimensions.cypcb` - Measurements a fabricator can check the board against
 - `examples/curved-track.cypcb` - Copper that turns a corner instead of cutting it
+- `examples/accepted-findings.cypcb` - Rules broken on purpose, with the reasons
 
 ## Common Mistakes
 

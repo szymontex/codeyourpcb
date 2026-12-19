@@ -79,6 +79,7 @@ pub struct BoardWorld {
     board_entity: Option<Entity>,
     /// Claims the design makes about itself.
     assertions: Vec<cypcb_parser::ast::AssertDef>,
+    accepted: Vec<cypcb_parser::ast::AcceptDef>,
     diff_pairs: Vec<cypcb_parser::ast::DiffPairDef>,
 }
 
@@ -106,6 +107,7 @@ impl BoardWorld {
             world,
             board_entity: None,
             assertions: Vec::new(),
+            accepted: Vec::new(),
             diff_pairs: Vec::new(),
         }
     }
@@ -597,6 +599,16 @@ impl BoardWorld {
 
     pub fn set_assertions(&mut self, assertions: Vec<cypcb_parser::ast::AssertDef>) {
         self.assertions = assertions;
+    }
+
+    /// The findings the design accepts, from its `accept` statements.
+    pub fn accepted(&self) -> &[cypcb_parser::ast::AcceptDef] {
+        &self.accepted
+    }
+
+    /// Record the findings the design accepts.
+    pub fn set_accepted(&mut self, accepted: Vec<cypcb_parser::ast::AcceptDef>) {
+        self.accepted = accepted;
     }
 
     /// What the design requires of a net, if its block said anything.

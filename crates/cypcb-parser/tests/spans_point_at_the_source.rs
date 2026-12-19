@@ -15,7 +15,7 @@
 
 use std::path::{Path, PathBuf};
 
-use cypcb_parser::ast::{Definition, SourceFile};
+use cypcb_parser::ast::{AcceptSubject, Definition, SourceFile};
 use cypcb_parser::{parse, Span};
 
 fn examples_dir() -> PathBuf {
@@ -69,6 +69,7 @@ fn keyword(definition: &Definition) -> &'static [&'static str] {
         Definition::Interface(_) => &["interface"],
         Definition::Import(_) => &["import"],
         Definition::Assert(_) => &["assert"],
+        Definition::Accept(_) => &["accept"],
         Definition::DiffPair(_) => &["diffpair"],
         Definition::Text(_) => &["text"],
         Definition::Dimension(_) => &["dimension"],
@@ -191,6 +192,22 @@ fn named_things(ast: &SourceFile) -> Vec<(String, Span, &'static str)> {
             // A legend's words are a string, but not a name: nothing refers
             // to them, so there is nothing for this to cross-check. A
             // dimension is two points and a distance, with no name at all.
+            Definition::Accept(accept) => {
+                for text in [&accept.finding, &accept.reason] {
+                    found.push((text.value.clone(), text.span, "string"));
+                }
+                for subject in &accept.subjects {
+                    let (name, span) = match subject {
+                        AcceptSubject::Part { name } | AcceptSubject::Net { name } => {
+                            (name.value.clone(), name.span)
+                        }
+                        AcceptSubject::Pin { pin } => {
+                            (format!("{}.{}", pin.component.value, pin.pin), pin.span)
+                        }
+                    };
+                    found.push((name, span, "identifier"));
+                }
+            }
             Definition::Outline(_)
             | Definition::Assert(_)
             | Definition::Text(_)

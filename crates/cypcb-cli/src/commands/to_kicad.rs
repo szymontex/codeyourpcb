@@ -244,6 +244,17 @@ impl ToKicadCommand {
             }
         }
 
+        // The findings the design accepts. KiCad keeps its own list, each entry
+        // tied to the ids of two items and one spot on the board.
+        if !world.accepted().is_empty() {
+            eprintln!(
+                "Warning: the {} finding(s) this design accepts are not in the KiCad board: \
+                 KiCad ties an exclusion to one spot and not to the parts it is about, so its \
+                 checker reports them and a board read back from this file accepts nothing.",
+                world.accepted().len()
+            );
+        }
+
         // The fab the board names.
         //
         // `board b { fab oshpark }` decides which table `cypcb check` grades

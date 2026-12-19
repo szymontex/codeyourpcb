@@ -485,7 +485,7 @@ where 45 belonged.
 In this repo: the angle is enforced everywhere, and the teardrop on a board
 that asks for them. `PadEntryRule`
 is in the registry
-(`crates/cypcb-drc/src/lib.rs:172`) and reports through `entry_angle`
+(`crates/cypcb-drc/src/lib.rs:179`) and reports through `entry_angle`
 (`crates/cypcb-drc/src/rules/pad_entry.rs:212`) and `entry_angle_placed`
 (`:257`), the second of which is the change of frame and nothing else: it
 carries the trace's two points into a placed and rotated pad's own frame rather
@@ -503,7 +503,7 @@ crates/cypcb-drc/src/rules/pad_entry.rs` answers 31: 29 at `4ff318c`, 30 with th
 second is closed; the others stand.**
 
 First, nothing declares one. `git ls-files ':(glob)examples/*.cypcb' | wc -l`
-gives 34 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
+gives 35 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
 and that one is
 `examples/teardrops.cypcb`, the file that exists to document the property. A
 rule reading `world.teardrops()` would find it unset on 32 boards out of 33.
@@ -610,7 +610,7 @@ wiring. The spoke count is not a parameter at all: `thermal_spokes()`
 (`crates/cypcb-core/src/pour.rs:281`) cuts a fixed cross of four whatever a house
 preset asks for, and `thermal_relief_spokes` has no reader. And the pour the
 viewer draws still fills from `PourOptions::default()`
-(`crates/cypcb-render/src/lib.rs:1959`), so what a designer sees on screen is
+(`crates/cypcb-render/src/lib.rs:1999`), so what a designer sees on screen is
 not what the preset orders.
 
 What the export preset orders is held to the house's own design rules by
@@ -1154,8 +1154,8 @@ conditions are geometry this project already carries, and the first is further
 along than expected.
 
 *What exists.* A pour declares its stitch pitch in the language - `stitch
-<pitch>` inside a zone (`crates/cypcb-parser/src/parser.rs:1416`,
-`crates/cypcb-parser/src/ast.rs:1136`) - and it is carried on the zone's entity
+<pitch>` inside a zone (`crates/cypcb-parser/src/parser.rs:1421`,
+`crates/cypcb-parser/src/ast.rs:1139`) - and it is carried on the zone's entity
 as `StitchPitch` (`crates/cypcb-world/src/components/zone.rs:170`). A generator
 places the field: `stitching_vias` (`crates/cypcb-world/src/stitch.rs:56`)
 walks the pour's rectangle on a grid at `StitchSpec::pitch`, starting half a
@@ -1164,7 +1164,7 @@ the pour is present on both sides and nothing foreign is in the way on either
 outer layer. The via itself is fixed at a 0.3 mm hole in a 0.6 mm pad with
 0.3 mm clearance (`StitchSpec::at`, `crates/cypcb-world/src/stitch.rs:32-42`).
 Generated vias are marked `Stitched` so the writer does not emit them back as
-hand-placed copper (`crates/cypcb-world/src/dsl.rs:282`).
+hand-placed copper (`crates/cypcb-world/src/dsl.rs:305`).
 
 *The finding.* Because the generator drops every grid point that is blocked,
 **the declared pitch is not the spacing the board gets.** Where routing is
@@ -1361,10 +1361,10 @@ this page is a counter-example to that sentence on the same page.
 
 | rule | what enforces it |
 |---|---|
-| R-01 width against current | `TraceCurrentRule` (`crates/cypcb-drc/src/lib.rs:151`), silent on a net that declares no `current` |
-| R-03 acute angles | `AcuteAngleRule` (`crates/cypcb-drc/src/lib.rs:209`), reporting `ViolationKind::AcidTrap` |
+| R-01 width against current | `TraceCurrentRule` (`crates/cypcb-drc/src/lib.rs:158`), silent on a net that declares no `current` |
+| R-03 acute angles | `AcuteAngleRule` (`crates/cypcb-drc/src/lib.rs:216`), reporting `ViolationKind::AcidTrap` |
 | R-07 annular ring and hole spacing | six rules - `AnnularRingRule`, `HoleToHoleRule`, `ViaDiameterRule`, `ViaDrillRule`, `PadLandRule`, `DrillAspectRatioRule` |
-| R-08 trace entry into a land | `PadEntryRule` (`crates/cypcb-drc/src/lib.rs:172`), reporting `ViolationKind::PadEntry`: the angle everywhere, and on a board that declares `teardrops` whether the teardrop copper in the board is the copper its tracks give (`teardrop_findings`) |
+| R-08 trace entry into a land | `PadEntryRule` (`crates/cypcb-drc/src/lib.rs:179`), reporting `ViolationKind::PadEntry`: the angle everywhere, and on a board that declares `teardrops` whether the teardrop copper in the board is the copper its tracks give (`teardrop_findings`) |
 | R-19 the flat clearance minimum | `ClearanceRule`, first in the registry, firing more than the rest together |
 
 **Bucket 2 - checkable today, nobody wrote the check. Ten.** Checkable is
@@ -1638,7 +1638,7 @@ code compiled.
 The consequence was measurable rather than theoretical, which is why it was
 worth fixing. `cypcb check` ranks violations worst-first by
 `shortfall(violation).unwrap_or(-1.0)`
-(`crates/cypcb-cli/src/commands/check.rs:229-244`), and its own comment says
+(`crates/cypcb-cli/src/commands/check.rs:293-310`), and its own comment says
 rules that measure no distance keep their order at the end, because a number
 invented for them would sort them among the ones that have one. While the field
 was `None` those two rows sorted to the end beside the unrouted pins - not
@@ -1856,7 +1856,7 @@ of copper on one net is outside R-19's scope by definition, and any rule that
 needs to see one has to measure geometry rather than clearance.**
 
 **In this repo:** enforced. `ClearanceRule` is the first entry in the registry
-(`crates/cypcb-drc/src/lib.rs:137`). Measured on one board rather than claimed
+(`crates/cypcb-drc/src/lib.rs:144`). Measured on one board rather than claimed
 for all six: on `shift_driver` with `stop_at_own_copper` on, **0 of 10 rows**
 carry the `Clearance` kind. That figure is held rather than quoted:
 `the_board_that_got_worse_was_paying_for_the_via_optimizer` asserts the 0
@@ -3016,7 +3016,7 @@ chassis. Source: a private archive of DIY discussions, read 2026-09-11.
 grep -n "pub [a-z_]*:" crates/cypcb-autoroute/src/scoring.rs
 
 # Which rules the registry runs
-sed -n '128,200p' crates/cypcb-drc/src/lib.rs
+sed -n '135,207p' crates/cypcb-drc/src/lib.rs
 
 # Constants no code reads: expect matches only under crates/cypcb-rules
 for f in min_acid_trap max_stub_length thermal_relief_spokes \
@@ -3116,7 +3116,7 @@ grep -c "actual: Some(" crates/cypcb-drc/src/violation.rs   # expect 19, all abo
 grep -c "actual: None" crates/cypcb-drc/src/violation.rs    # expect 17
 
 # R-18: what that costs - both rows sort to the end of the report
-sed -n '228,244p' crates/cypcb-cli/src/commands/check.rs
+sed -n '292,310p' crates/cypcb-cli/src/commands/check.rs
 
 # R-18: the kind that measures a distance at one call site and not the other
 grep -n "diff_pair_skew" crates/cypcb-drc/src/rules/diff_pair.rs
@@ -3155,7 +3155,7 @@ sed -n '419,427p' crates/cypcb-rules/src/presets/mod.rs
 git grep -n "min_clearance" -- ':(glob)crates/cypcb-rules/src/presets/*.rs'
 
 # R-19: the rule that fires most is the first one the registry runs
-sed -n '136p' crates/cypcb-drc/src/lib.rs
+sed -n '143p' crates/cypcb-drc/src/lib.rs
 
 # A rule with no subject: what the fixtures actually carry
 for f in $(git ls-files ':(glob)tests/fixtures/benchmark/*.kicad_pcb'); do

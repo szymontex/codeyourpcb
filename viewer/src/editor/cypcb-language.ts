@@ -32,7 +32,7 @@ export const cypcbLanguage: monaco.languages.IMonarchLanguage = {
     'resistor', 'capacitor', 'ic', 'connector',
     'diode', 'transistor', 'led', 'crystal', 'inductor', 'generic',
     // v2 keywords
-    'module', 'use', 'interface', 'import', 'assert', 'within'
+    'module', 'use', 'interface', 'import', 'assert', 'accept', 'because', 'within'
   ],
 
   properties: [

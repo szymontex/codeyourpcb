@@ -129,6 +129,51 @@ pub enum ViolationKind {
     NetSplit,
 }
 
+impl ViolationKind {
+    /// Every kind there is, in the order they are declared.
+    pub const ALL: &'static [ViolationKind] = &[
+        ViolationKind::Clearance,
+        ViolationKind::TraceWidth,
+        ViolationKind::DrillSize,
+        ViolationKind::UnconnectedPin,
+        ViolationKind::ViaDrill,
+        ViolationKind::ViaDiameter,
+        ViolationKind::AnnularRing,
+        ViolationKind::KeepoutViolation,
+        ViolationKind::EdgeClearance,
+        ViolationKind::HoleToHole,
+        ViolationKind::SolderMaskBridge,
+        ViolationKind::SilkClearance,
+        ViolationKind::TraceCurrent,
+        ViolationKind::Impedance,
+        ViolationKind::NeckDown,
+        ViolationKind::PourIsland,
+        ViolationKind::UnroutedPin,
+        ViolationKind::Assertion,
+        ViolationKind::CourtyardClearance,
+        ViolationKind::DiffPairSkew,
+        ViolationKind::Stackup,
+        ViolationKind::PasteClearance,
+        ViolationKind::HoleToEdge,
+        ViolationKind::DrillAspectRatio,
+        ViolationKind::SlotClearance,
+        ViolationKind::PadLand,
+        ViolationKind::LandOutsideCourtyard,
+        ViolationKind::PadEntry,
+        ViolationKind::ViaSpan,
+        ViolationKind::FlexHole,
+        ViolationKind::EmptyArea,
+        ViolationKind::AreaOffBoard,
+        ViolationKind::AreaOverlap,
+        ViolationKind::BendRadius,
+        ViolationKind::FlexTraceAngle,
+        ViolationKind::SolidPourInBend,
+        ViolationKind::HatchTooFine,
+        ViolationKind::AcidTrap,
+        ViolationKind::NetSplit,
+    ];
+}
+
 /// The two features a clearance message is about.
 ///
 /// `U1 <-> trace 'GND': Clearance violation: ...` - everything before the
@@ -288,6 +333,21 @@ pub(crate) fn smallest_platable_drill(thickness: Nm, max_ratio_x100: u32) -> Nm 
 }
 
 impl DrcViolation {
+    /// The part and the pin this is about, for the two kinds that are about
+    /// one pin of a part rather than the part.
+    ///
+    /// Read back from the message because the entity is the part's. The two
+    /// constructors below write the messages, and a test here holds them to
+    /// this.
+    pub fn pin(&self) -> Option<(&str, &str)> {
+        let named = match self.kind {
+            ViolationKind::UnconnectedPin => self.message.strip_prefix("Unconnected pin: ")?,
+            ViolationKind::UnroutedPin => self.message.split_once(" is on a net")?.0,
+            _ => return None,
+        };
+        named.split_once('.')
+    }
+
     /// Create a violation for a pin no copper reaches.
     ///
     /// The design says the pin is on a net; the board says nothing is joined
@@ -1555,6 +1615,32 @@ mod tests {
         // 1mm at 3:1 is 333_333.33nm, and rounding down would publish a width
         // the fab would refuse.
         assert_eq!(smallest_platable_drill(Nm::from_mm(1.0), 300), Nm(333_334));
+    }
+
+    #[test]
+    fn every_kind_is_in_the_list_of_kinds() {
+        // The names come from the `Display` match, which the compiler keeps
+        // complete.
+        let written = include_str!("violation.rs")
+            .lines()
+            .filter(|line| line.trim_start().starts_with("ViolationKind::"))
+            .filter(|line| line.contains("=> write!(f,"))
+            .count();
+        assert_eq!(ViolationKind::ALL.len(), written);
+        for (index, kind) in ViolationKind::ALL.iter().enumerate() {
+            assert_eq!(*kind as usize, index, "{kind} is listed out of its place");
+        }
+    }
+
+    #[test]
+    fn the_two_kinds_about_a_pin_say_which() {
+        let part = Entity::from_raw(1);
+        let free = DrcViolation::unconnected_pin(part, "A1", "U3", Point::ORIGIN);
+        assert_eq!(free.pin(), Some(("U3", "A1")));
+        let open = DrcViolation::unrouted_pin(part, "4", "U3", Point::ORIGIN);
+        assert_eq!(open.pin(), Some(("U3", "4")));
+        let drill = DrcViolation::drill_size(part, Nm(1), Nm(2), Point::ORIGIN);
+        assert_eq!(drill.pin(), None);
     }
 
     #[test]

@@ -68,6 +68,7 @@ fn hover_for_definition(doc: &DocumentState, def: &Definition, offset: usize) ->
         // A pair is two net names; hovering either should explain the net,
         // which the net hover already does.
         Definition::DiffPair(_) => None,
+        Definition::Accept(_) => None,
         Definition::Dimension(dimension) => hover_for_dimension(dimension, offset),
     }
 }

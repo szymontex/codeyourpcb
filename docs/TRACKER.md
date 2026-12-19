@@ -139,9 +139,10 @@ rules - it said twenty, and `ls crates/cypcb-drc/src/rules/*.rs | wc -l` and
 `grep -c 'Box::new(rules::' crates/cypcb-drc/src/lib.rs` both answer 41, so
 every rule written is a rule registered. Both figures are held by
 `cargo test -p cypcb-cli --test the_audit_counts_what_is_there`. The grammar
-opens a design with 19 keywords: `board`, `outline`, `text`, `dimension`,
+opens a design with 20 keywords: `board`, `outline`, `text`, `dimension`,
 `component`, `net`, `netclass`, `diffpair`, `footprint`, `trace`, `module`,
-`use`, `interface`, `import`, `assert`, and the four a zone block takes -
+`use`, `interface`, `import`, `assert`, `accept`, and the four a zone block
+takes -
 `zone`, `keepout`, `flex`, `region`. The sentence this replaced named `via`,
 `stackup`, `coverlay` and `stiffener` among them; none of those opens a
 definition. They are nested inside the board block, which is where the

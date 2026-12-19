@@ -122,7 +122,8 @@ const TOOLS: &[Tool] = &[
         about: "Read a board and check it against a fabricator's design rules. `ok` says \
                 whether it passed, `summary` counts every violation by kind, and \
                 `violations` lists them worst first with the place, what was measured, what \
-                was required and the line of the file. A file that cannot be read comes back \
+                was required and the line of the file. `accepted` lists what the design \
+                accepts with an `accept` statement, and why. A file that cannot be read comes back \
                 as an error naming the line.",
         writes: false,
         arguments: &[

@@ -1,0 +1,47 @@
+// accepted-findings.cypcb - a board that breaks two rules on purpose.
+//
+// The checker is right about both findings and the designer builds the board
+// anyway. `accept` says so in the file, with the reason:
+//
+//   accept "<kind>" on <every part, pin and net in it> because "<reason>"
+//
+// The board passes, and the report still lists what was accepted and why.
+// Three things it will not do: accept a finding about a part it does not name,
+// accept copper touching copper, or stay quiet once nothing matches it.
+//
+// Check it with:
+//   cypcb check examples/accepted-findings.cypcb
+
+version 1
+
+board accepted_findings {
+    size 30mm x 20mm
+    layers 2
+    fab jlcpcb
+}
+
+component J1 connector "PIN-HDR-1x2" {
+    value "IN"
+    at 10mm, 10mm
+}
+
+component J2 connector "PIN-HDR-1x2" {
+    value "OUT"
+    at 14.5mm, 10mm
+}
+
+net SIG {
+    J1.2
+    J2.1
+}
+
+trace SIG {
+    from J1.2
+    to J2.1
+    layer bottom
+    width 0.25mm
+}
+
+accept "courtyard-clearance" on J1, J2 because "one shroud covers both headers"
+accept "unconnected-pin" on J1.1 because "spare position, keyed"
+accept "unconnected-pin" on J2.2 because "spare position, keyed"

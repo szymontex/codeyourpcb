@@ -406,6 +406,7 @@ function registerCompletionProvider(monaco: typeof import('monaco-editor')): voi
             { label: 'use', insert: 'use ${1:PowerSupply} as ${2:PSU} at ${3:10}mm, ${4:8}mm {\n\t${5:IN} = ${6:VIN}\n}', detail: 'Place a module' },
             { label: 'interface', insert: 'interface ${1:I2C} {\n\tpin ${2:SDA}\n\tpin ${3:SCL}\n}', detail: 'Interface: the pins a module promises to expose' },
             { label: 'import', insert: 'import "${1:path.cypcb}"', detail: 'Import module (v2)' },
+            { label: 'accept', insert: 'accept "${1:unconnected-pin}" on ${2:U1.4} because "${3:reason}"', detail: 'Accept a finding of the checker' },
             { label: 'assert', insert: 'assert ${1:R1.value} ${2|>=,<=,==|} ${3:10kohm}', detail: 'Design assertion (v2)' },
           ];
           for (let i = 0; i < items.length; i++) {

@@ -269,6 +269,7 @@ fn find_context_in_definition(def: &Definition, content: &str, offset: usize) ->
         | Definition::Interface(_)
         | Definition::Import(_)
         | Definition::Assert(_)
+        | Definition::Accept(_)
         | Definition::DiffPair(_)
         | Definition::Dimension(_) => CompletionContext::TopLevel,
     }
@@ -661,6 +662,10 @@ pub fn top_level_completions() -> Vec<CompletionItem> {
             .with_detail("Constraint assertion (v2)")
             .with_documentation("Assert a constraint on a component or board property.\n\nSyntax:\n```\nassert R1.value >= 10kohm\nassert R1.value within 10kohm +/- 5%\nassert C1.value within 100nF to 220nF\n```")
             .with_insert_text("assert ${1:R1.value} ${2|>=,<=,==,within|} ${3:10kohm}", true),
+        CompletionItem::new("accept", CompletionItemKind::Keyword)
+            .with_detail("Accept a finding of the checker")
+            .with_documentation("A finding the designer has looked at and will build. The kind is quoted as the checker prints it, every part, pin and net in the finding is named, and the reason is required.\n\nSyntax:\n```\naccept \"courtyard-clearance\" on J1, J2 because \"one shroud covers both\"\naccept \"unconnected-pin\" on U1.4 because \"NC in the datasheet\"\naccept \"trace-width\" on net VREF because \"stub at the test point\"\n```")
+            .with_insert_text("accept \"${1:unconnected-pin}\" on ${2:U1.4} because \"${3:reason}\"", true),
     ]
 }
 

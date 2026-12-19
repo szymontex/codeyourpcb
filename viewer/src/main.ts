@@ -6,7 +6,7 @@
 import './theme/colors.css';
 import { themeManager } from './theme/theme-manager';
 import { loadWasm, isWasmLoaded, type PcbEngine } from './wasm';
-import type { BoardSnapshot, ViolationInfo } from './types';
+import type { AcceptedInfo, BoardSnapshot, ViolationInfo } from './types';
 import type { SourceDiagnostic } from './editor/lsp-bridge';
 import { createViewport, fitBoard, screenToWorld } from './viewport';
 import { render, type RenderState } from './renderer';
@@ -59,6 +59,7 @@ import { mergeTracesIntoDsl, syncTracesToEditor } from './trace-persist';
 import { isWorkerResponse, type WorkerRequest } from './worker-protocol';
 import { designKindOf, loadDesignInto, type Design, type DesignKind } from './design-load';
 import { reportLostTraces } from './trace-census';
+import { describeAccepted } from './accepted-findings';
 import { describeViolationKind } from './violation-kinds';
 import { renderStack } from './stack-panel';
 import { groupByContact, morePlacesNote } from './violation-grouping';
@@ -2597,6 +2598,7 @@ async function init(): Promise<void> {
       noErrors.className = 'error-item';
       noErrors.innerHTML = '<span class="error-icon">✅</span><span class="error-body"><span class="error-title">No DRC errors</span></span>';
       errorList.appendChild(noErrors);
+      listAccepted(snapshot?.accepted ?? []);
       return;
     }
 
@@ -2682,6 +2684,36 @@ async function init(): Promise<void> {
         zoomToLocation(v.x_nm, v.y_nm);
       });
     });
+    listAccepted(snapshot.accepted ?? []);
+  }
+
+  /**
+   * What the design accepts, under the violations: the finding is still on the
+   * board, so the panel names it and gives the reason the design states.
+   */
+  function listAccepted(accepted: AcceptedInfo[]): void {
+    for (const one of accepted) {
+      const said = describeAccepted(one);
+      const item = document.createElement('div');
+      item.className = 'error-item';
+      const body = document.createElement('div');
+      body.className = 'error-body';
+      for (const [className, text] of [
+        ['error-title', said.title],
+        ['error-detail', said.finding],
+        ['error-detail', said.reason],
+      ]) {
+        const line = document.createElement('div');
+        line.className = className;
+        line.textContent = text;
+        body.appendChild(line);
+      }
+      item.appendChild(body);
+      item.addEventListener('click', () => {
+        zoomToLocation(one.finding.x_nm, one.finding.y_nm);
+      });
+      errorList.appendChild(item);
+    }
   }
 
   /**

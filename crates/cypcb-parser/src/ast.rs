@@ -153,6 +153,8 @@ pub enum Definition {
     Import(ImportDef),
     /// An assert statement (v2).
     Assert(AssertDef),
+    /// A finding of the checker the designer has accepted.
+    Accept(AcceptDef),
 }
 
 impl Definition {
@@ -175,6 +177,7 @@ impl Definition {
             Definition::DiffPair(d) => d.span,
             Definition::Import(i) => i.span,
             Definition::Assert(a) => a.span,
+            Definition::Accept(a) => a.span,
         }
     }
 }
@@ -1456,6 +1459,44 @@ pub struct PinDeclaration {
     pub name: Identifier,
     /// Source span.
     pub span: Span,
+}
+
+/// `accept "courtyard-clearance" on J1, J2 because "one shroud covers both"`.
+///
+/// A finding the designer has looked at and will build, with what it is about
+/// and why. It is the checker that decides whether anything matches; here it
+/// is only what was written.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AcceptDef {
+    /// The kind of finding, as the checker prints it: `courtyard-clearance`.
+    pub finding: StringLit,
+    /// Every part, pin and net the finding is about.
+    pub subjects: Vec<AcceptSubject>,
+    /// Why it is all right.
+    pub reason: StringLit,
+    /// Source span.
+    pub span: Span,
+}
+
+/// One thing an accepted finding is about.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum AcceptSubject {
+    /// A part: `J1`.
+    Part {
+        /// Its reference designator.
+        name: Identifier,
+    },
+    /// One pin of a part: `U1.4`.
+    Pin {
+        /// The pin.
+        pin: PinRef,
+    },
+    /// The copper of a net: `net VCC`.
+    Net {
+        /// The net's name.
+        name: Identifier,
+    },
 }
 
 /// An assert statement: `assert expression`.

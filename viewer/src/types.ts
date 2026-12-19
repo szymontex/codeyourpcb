@@ -3,11 +3,19 @@
  * These types will be used when receiving data from the WASM module
  */
 
+/** A finding the design accepts with an `accept` statement, and why. */
+export interface AcceptedInfo {
+  finding: ViolationInfo;
+  reason: string;
+}
+
 export interface BoardSnapshot {
   board: BoardInfo | null;
   components: ComponentInfo[];
   nets: NetInfo[];
   violations: ViolationInfo[];
+  /** Findings the design accepts, each with its reason (absent from older snapshots) */
+  accepted?: AcceptedInfo[];
   traces: TraceInfo[];
   vias: ViaInfo[];
   ratsnest: RatsnestInfo[];

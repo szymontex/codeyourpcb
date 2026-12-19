@@ -104,6 +104,29 @@ fn assert_operand_as_written(operand: &cypcb_parser::ast::AssertOperand) -> Opti
     }
 }
 
+/// An `accept` statement as the language spells it.
+///
+/// Public because the checker quotes the statement back when nothing on the
+/// board matches it.
+pub fn accept_as_written(accept: &cypcb_parser::ast::AcceptDef) -> String {
+    use cypcb_parser::ast::AcceptSubject;
+    let subjects: Vec<String> = accept
+        .subjects
+        .iter()
+        .map(|subject| match subject {
+            AcceptSubject::Part { name } => name.value.clone(),
+            AcceptSubject::Pin { pin } => format!("{}.{}", pin.component.value, pin.pin),
+            AcceptSubject::Net { name } => format!("net {}", net_name_as_written(&name.value)),
+        })
+        .collect();
+    format!(
+        "accept \"{}\" on {} because \"{}\"",
+        accept.finding.value,
+        subjects.join(", "),
+        accept.reason.value
+    )
+}
+
 /// One assertion as a statement, or `None` when a half of it cannot be spelled.
 fn assert_as_written(expression: &cypcb_parser::ast::AssertExpression) -> Option<String> {
     use cypcb_parser::ast::AssertExpression;
@@ -1541,6 +1564,12 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         .collect();
     for claim in claims {
         let _ = writeln!(out, "\n{claim}");
+    }
+
+    // The findings the designer has looked at and will build. Dropped here,
+    // every one of them would come back as news on the next check.
+    for accept in world.accepted() {
+        let _ = writeln!(out, "\n{}", accept_as_written(accept));
     }
 
     // The pairs that carry one signal between them, after the nets they name.

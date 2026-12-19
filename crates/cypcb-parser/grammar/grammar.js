@@ -59,6 +59,7 @@ module.exports = grammar({
       $.interface_definition,
       $.import_statement,
       $.assert_statement,
+      $.accept_statement,
     ),
 
     // text "REV B" { at 5mm, 2mm  layer top  height 1.5mm }
@@ -1078,6 +1079,29 @@ module.exports = grammar({
     pin_declaration: $ => seq(
       'pin',
       field('name', $.identifier),
+    ),
+
+    // accept "courtyard-clearance" on J1, J2 because "one shroud covers both"
+    //
+    // A finding the designer has looked at and will build. The kind is quoted
+    // because it is the checker's word and not the language's: it is written
+    // exactly as `cypcb check` prints it. The reason is not optional - a
+    // finding put aside without one is a finding somebody has to look at again.
+    accept_statement: $ => seq(
+      'accept',
+      field('finding', $.string),
+      'on',
+      field('subject', $.accept_subject),
+      repeat(seq(',', field('subject', $.accept_subject))),
+      'because',
+      field('reason', $.string),
+    ),
+
+    // J1, U1.4 or net VCC
+    accept_subject: $ => choice(
+      seq('net', field('net', $.net_name)),
+      $.pin_ref,
+      field('part', $.identifier),
     ),
 
     // assert expression
