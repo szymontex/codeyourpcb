@@ -146,3 +146,26 @@ fn a_connection_left_unrouted_is_said_on_every_road() {
         );
     }
 }
+
+/// The same board as a KiCad file. It was written with the pin open and not a
+/// word about it until 2026-12-19.
+#[test]
+fn a_connection_left_unrouted_on_a_kicad_board_is_said_too() {
+    for (n, road) in ROADS.iter().enumerate() {
+        let (design, _) = scratch(&format!("walled-kicad-{n}"), "walled.cypcb", WALLED);
+        let board = design.with_extension("kicad_pcb");
+        let output = cypcb()
+            .arg("to-kicad")
+            .arg(&*design)
+            .arg("-o")
+            .arg(&board)
+            .output()
+            .expect("the binary runs");
+        assert!(output.status.success(), "{output:?}");
+        let stderr = route(&board, road);
+        assert!(
+            stderr.contains(&format!("Warning: 1 connection(s) {WARNING}")),
+            "{road:?} left R2 alone without a word:\n{stderr}"
+        );
+    }
+}

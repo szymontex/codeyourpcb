@@ -109,6 +109,46 @@ were judged by `cypcb check` on 2026-12-19. Neither laid a short on any of them.
 0.127 mm there. The router here is of our own design and shares no code with
 theirs.
 
+### Measured against Kelvin
+
+[Kelvin](https://github.com/hridaya423/kelvin) 0.2.0 is an editor for KiCad 10
+projects in Rust, a port of KiCad under GPL-3.0. Its code was neither read nor
+used here. Both routers were given the same ten KiCad boards with their tracks
+and vias taken off, Kelvin with `--retry --max-seconds 300` and a project file
+with the widths and clearances `route --fast` uses. The judge is KiCad itself:
+`kicad-cli pcb drc --refill-zones` 10.0.6, on 2026-12-19.
+
+| board | connections | open, `route --fast` | open, Kelvin |
+|---|:---:|:---:|:---:|
+| ecc83-pp | 14 | 0 | 0 |
+| mcu_board | 37 | 0 | 0 |
+| shift_driver | 101 | 0 | 0 |
+| qfp_fanout | 90 | 0 | 14 |
+| stm32_breakout | 98 | 0 | 10 |
+| multi_ic | 179 | 0 | 21 |
+| sonde xilinx | 48 | 0 | 1 |
+| pic_programmer | 86 | 2 | 3 |
+| multichannel_mixer | 177 | 3 | 10 |
+| StickHub | 133 | 24 | 21 |
+
+`multi_ic` is not like for like: the vias laid here are smaller than the project
+file allowed Kelvin. Neither router laid a short between two nets.
+
+Where Kelvin is ahead:
+
+- **Pours.** It fills them again after it has routed. Here a track can cut a
+  pour, and the pins the pour fed are open once it is filled again: 26 of the
+  29 connections above are on a net with a pour. KiCad also finds 9 starved
+  thermal reliefs on these boards and 1 on Kelvin's.
+- **What a file says about clearance.** Three rows on `pic_programmer` are a
+  footprint's own clearance of 0.25 mm, and one on `sonde xilinx` is a text on
+  the copper layer. Neither is known here.
+- **The speed of the check.** Their table gives 2.68 s for `vme-wren`; `cypcb
+  check` takes 44 s, with other rules and on another machine.
+- Everything an editor has: schematic, simulation, 3D, importers for eleven
+  other formats, differential pairs and length tuning in the router.
+
+
 ---
 
 ## 4. Design Rule Check (DRC)

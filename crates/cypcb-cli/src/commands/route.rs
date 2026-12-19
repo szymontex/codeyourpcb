@@ -644,6 +644,8 @@ impl RouteCommand {
             ));
         }
 
+        say_what_was_left_open(&result.status);
+
         // A board KiCad 10 saved declares no nets, so there is no number for a
         // segment to carry. Give the file a table rather than refusing to
         // write: the nets are known - the importer interned them from the
@@ -797,15 +799,10 @@ impl RouteCommand {
             self.route_variants(&mut world, &library, &rules)?
         };
 
-        match result.status {
-            RoutingStatus::Failed { ref reason } => {
-                return Err(miette::miette!("Routing failed: {reason}"));
-            }
-            RoutingStatus::Partial { unrouted_count } => {
-                eprintln!("Warning: {unrouted_count} connection(s) could not be routed");
-            }
-            RoutingStatus::Complete => {}
+        if let RoutingStatus::Failed { ref reason } = result.status {
+            return Err(miette::miette!("Routing failed: {reason}"));
         }
+        say_what_was_left_open(&result.status);
 
         apply_routes(&mut world, &result);
 
@@ -985,6 +982,14 @@ impl RouteCommand {
             )
         };
         Ok((result, how))
+    }
+}
+
+/// Say how many connections the router gave up on, for a board of either kind.
+/// A KiCad board was written without a word about them until 2026-12-19.
+fn say_what_was_left_open(status: &cypcb_router::types::RoutingStatus) {
+    if let cypcb_router::types::RoutingStatus::Partial { unrouted_count } = status {
+        eprintln!("Warning: {unrouted_count} connection(s) could not be routed");
     }
 }
 

@@ -61,6 +61,13 @@ fn mm(nm: i64) -> String {
     }
 }
 
+/// The line this writer put ahead of its copper until 2026-12-19.
+///
+/// A KiCad file has no comment of that form. KiCad 10.0.6 refuses the whole
+/// board at it, `Expecting '('`, so every board routed here until then opened
+/// nowhere but here. It is taken out of a file that still has it.
+const OLD_MARK: &str = "\n  ; routed by cypcb\n";
+
 /// The same, for a board whose file declares no nets.
 ///
 /// **KiCad 10 writes no `(net N "name")` table.** Its pads carry `(net
@@ -100,6 +107,7 @@ pub fn append_routing_declaring(
             None => source.to_string(),
         }
     };
+    let source = source.replace(OLD_MARK, "\n");
     let source = source.as_str();
 
     let cut = source.rfind(')').ok_or(KicadWriteError::NotABoard)?;
@@ -121,7 +129,6 @@ pub fn append_routing_declaring(
     if !out.ends_with('\n') {
         out.push('\n');
     }
-    out.push_str("\n  ; routed by cypcb\n");
 
     for segment in &routing.routes {
         let number = net_numbers
