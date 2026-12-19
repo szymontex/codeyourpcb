@@ -12,6 +12,7 @@
 //! through byte for byte, because the safest way to preserve what you do not
 //! model is not to rewrite it.
 
+use crate::sexpr::escaped;
 use std::collections::HashMap;
 
 use cypcb_router::types::RoutingResult;
@@ -85,7 +86,7 @@ pub fn append_routing_declaring(
     } else {
         let mut table = String::new();
         for (number, name) in declare {
-            table.push_str(&format!("  (net {number} \"{name}\")\n"));
+            table.push_str(&format!("  (net {number} \"{}\")\n", escaped(name)));
         }
         // Ahead of the first footprint when there is one: a pad naming a net
         // reads better after the net is declared, and that is where this

@@ -21,6 +21,7 @@
 //! of the drawing sheet, and `--preset` wrote a `(setup (rules ...))` node
 //! pcbnew refuses to open at all.
 
+use crate::sexpr::escaped;
 use std::fmt::Write as _;
 
 use cypcb_core::Nm;
@@ -281,12 +282,12 @@ fn write_stackup(out: &mut String, stackup: &Stackup, copper_layers: usize) {
             let _ = write!(line, " (thickness {})", mm(thickness));
         }
         if let Some(material) = &layer.material {
-            let _ = write!(line, " (material \"{material}\")");
+            let _ = write!(line, " (material \"{}\")", escaped(material));
         }
         // pcbnew's order: colour after the material, before the two dielectric
         // numbers. It writes this on mask and silkscreen only.
         if let Some(color) = &layer.color {
-            let _ = write!(line, " (color \"{color}\")");
+            let _ = write!(line, " (color \"{}\")", escaped(color));
         }
         // pcbnew's own order puts these last, after the material.
         if let Some(dk) = layer.dk_x1000 {
@@ -303,7 +304,7 @@ fn write_stackup(out: &mut String, stackup: &Stackup, copper_layers: usize) {
                 let _ = write!(line, " (thickness {})", mm(thickness));
             }
             if let Some(material) = &sheet.material {
-                let _ = write!(line, " (material \"{material}\")");
+                let _ = write!(line, " (material \"{}\")", escaped(material));
             }
             if let Some(dk) = sheet.dk_x1000 {
                 let _ = write!(line, " (epsilon_r {})", f64::from(dk) / 1_000.0);
@@ -320,7 +321,7 @@ fn write_stackup(out: &mut String, stackup: &Stackup, copper_layers: usize) {
     // pcbnew writes these after the layers, and writes nothing for a flag that
     // is off - which is why they are emitted only when the design states them.
     if let Some(finish) = &stackup.finish {
-        let _ = writeln!(out, "      (copper_finish \"{finish}\")");
+        let _ = writeln!(out, "      (copper_finish \"{}\")", escaped(finish));
     }
     if stackup.impedance_controlled {
         let _ = writeln!(out, "      (dielectric_constraints yes)");
@@ -396,11 +397,7 @@ pub fn write_board_with_rules(
     // author had called it, and nothing said so.
     if let Some(name) = world.board_name() {
         let _ = writeln!(out, "  (title_block");
-        // A name with a quote in it would end the string early. The
-        // language cannot write one today - a board name is an identifier -
-        // but this file is also written from boards read out of KiCad.
-        let safe = name.replace('\\', "\\\\").replace('"', "\\\"");
-        let _ = writeln!(out, "    (title \"{safe}\")");
+        let _ = writeln!(out, "    (title \"{}\")", escaped(name));
         let _ = writeln!(out, "  )");
     }
 
@@ -453,7 +450,7 @@ pub fn write_board_with_rules(
     let _ = writeln!(out, "  )");
 
     for (number, name) in &nets {
-        let _ = writeln!(out, "  (net {number} \"{name}\")");
+        let _ = writeln!(out, "  (net {number} \"{}\")", escaped(name));
     }
 
     // The outline the design states, or the rectangle its size describes when
@@ -608,7 +605,8 @@ fn write_footprints(
 
         let _ = writeln!(
             out,
-            "  (footprint \"cypcb:{library_name}\" (layer \"{face}\") (at {} {} {})",
+            "  (footprint \"cypcb:{}\" (layer \"{face}\") (at {} {} {})",
+            escaped(&library_name),
             on_sheet(origin, position.x, position.y).0,
             on_sheet(origin, position.x, position.y).1,
             rotation as f64 / 1000.0
@@ -624,11 +622,13 @@ fn write_footprints(
         };
         let _ = writeln!(
             out,
-            "    (fp_text reference \"{refdes}\" (at 0 -1) (layer \"{silk_layer}\") (effects {effects}))"
+            "    (fp_text reference \"{}\" (at 0 -1) (layer \"{silk_layer}\") (effects {effects}))",
+            escaped(&refdes)
         );
         let _ = writeln!(
             out,
-            "    (fp_text value \"{value}\" (at 0 1) (layer \"{fab_layer}\") (effects {effects}))"
+            "    (fp_text value \"{}\" (at 0 1) (layer \"{fab_layer}\") (effects {effects}))",
+            escaped(&value)
         );
 
         for pad in &footprint.pads {
@@ -675,7 +675,7 @@ fn write_footprints(
             let _ = write!(
                 out,
                 "    (pad \"{}\" {kind} {shape} (at {} {}{angle}) (size {} {}) (layers {layers})",
-                pad.number,
+                escaped(&pad.number),
                 mm(anchor.x),
                 local_y(anchor.y),
                 mm(pad.size.0),
@@ -719,7 +719,7 @@ fn write_footprints(
             }
             if let Some((number, id)) = net {
                 let name = world.net_name(id).unwrap_or_default();
-                let _ = write!(out, " (net {number} \"{name}\")");
+                let _ = write!(out, " (net {number} \"{}\")", escaped(name));
             }
             let _ = writeln!(out, ")");
         }
@@ -899,10 +899,10 @@ fn write_zones(
         let keepout = matches!(zone.kind, ZoneKind::Keepout);
         let _ = writeln!(out, "  (zone");
         let _ = writeln!(out, "    (net {net})");
-        let _ = writeln!(out, "    (net_name \"{net_name}\")");
+        let _ = writeln!(out, "    (net_name \"{}\")", escaped(net_name));
         let _ = writeln!(out, "    {}", zone_layers(&layers));
         if let Some(name) = &zone.name {
-            let _ = writeln!(out, "    (name \"{name}\")");
+            let _ = writeln!(out, "    (name \"{}\")", escaped(name));
         }
         // KiCad leaves it out at 0 as well.
         if priority != 0 && !keepout {
@@ -1125,7 +1125,7 @@ fn write_teardrops(
 
         let _ = writeln!(out, "  (zone");
         let _ = writeln!(out, "    (net {number})");
-        let _ = writeln!(out, "    (net_name \"{net_name}\")");
+        let _ = writeln!(out, "    (net_name \"{}\")", escaped(&net_name));
         let _ = writeln!(out, "    (layer \"{layer}\")");
         // literal: KiCad's own border pitch for a teardrop zone, the minimum `ZONE_BORDER_HATCH_MINDIST_MM`
         let _ = writeln!(out, "    (hatch none 0.1)");
