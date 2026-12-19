@@ -613,16 +613,12 @@ fn benchmark_500_component() {
     let (mut world, library, total_nets) = generate_synthetic_board(500);
 
     // Get board dimensions for reporting
-    let (board_size, _) = world.board_info().expect("board should exist");
+    let (board_size, layers) = world.board_info().expect("board should exist");
     let board_w_mm = board_size.width.to_mm();
     let board_h_mm = board_size.height.to_mm();
 
     // Compute expected grid dimensions for reporting
-    let resolution = config.resolve_adaptive_grid_resolution(
-        &rules,
-        board_size.width.raw(),
-        board_size.height.raw(),
-    );
+    let resolution = config.resolve_adaptive_grid_resolution(&rules, &board_size, &layers);
     let grid_w = (board_size.width.raw() + resolution - 1) / resolution;
     let grid_h = (board_size.height.raw() + resolution - 1) / resolution;
 

@@ -1503,13 +1503,30 @@ it would start from.
 
 The cell is computed from the rules and the board outline, never from the
 parts. `AutorouteConfig::resolve_grid_resolution`
-(`crates/cypcb-autoroute/src/lib.rs:383`) takes one trace plus one clearance;
-`resolve_adaptive_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:410`)
-doubles that on a board over 80mm and triples it over 200mm, on the stated
+(`crates/cypcb-autoroute/src/lib.rs:426`) takes one trace plus one clearance;
+`resolve_adaptive_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:452`)
+doubled that on a board over 80mm and tripled it over 200mm, on the stated
 assumption that "larger boards have proportionally wider trace spacing". On
 `multi_ic` that is 0.1 + 0.1 = 0.2mm from the 4-layer rules, doubled to 0.4mm
 because the board is 100 x 80mm - on a board whose finest pad pitch is 0.5mm.
 The assumption is false there.
+
+*Since 2026-12-19 the side of the board does not decide alone.* The cell is
+widened only where the grid would also have more than 750,000 cells over all its
+layers.
+`route` with every variant, shorts / unconnected pins / every violation, the
+cell from the side and the cell from the pitch:
+
+| board | from the side | from the pitch |
+|---|---|---|
+| issue7004 | 0 / 0 / 112 | 0 / 0 / 111 |
+| issue16182 | 0 / 0 / 17 | 0 / 0 / 14 |
+| issue21746 | 0 / 0 / 58 | 0 / 0 / 50 |
+| issue2904 | 3 / 0 / 113 | 0 / 0 / 72 |
+| multi_ic | 19 / 4 / 528 | 21 / 0 / 515, in 2.3 times the time |
+
+`multi_ic` makes 800,000 cells and keeps its 0.4mm. The measurements below were
+taken on that cell and stand.
 
 **When a trace fits between two pads at all.** With `p` the centre distance of
 two pads of different nets, `a` the pad's width across that gap, `w` the trace

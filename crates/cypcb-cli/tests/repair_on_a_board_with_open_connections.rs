@@ -49,6 +49,7 @@ struct Routed {
     said: String,
     shorts: usize,
     open_pins: usize,
+    split_nets: usize,
 }
 
 /// `route` with the variants, which is where repair runs, and `check` on what it wrote.
@@ -87,6 +88,10 @@ fn route(fixture: &str, routed_name: &str) -> Routed {
             .iter()
             .filter(|v| v["kind"] == "unrouted-pin")
             .count(),
+        split_nets: violations
+            .iter()
+            .filter(|v| v["kind"] == "net-split")
+            .count(),
     }
 }
 
@@ -118,24 +123,30 @@ fn esp32_starter_is_repaired_and_says_what_it_left_open() {
     );
 }
 
-/// Repair kept an attempt on `mains-sequencer` only if no net touched another
-/// more than before; every attempt traded connections for shorts, so none was
-/// kept: 11 shorts and 41 connections open, as the first routing left them.
+/// The attempt repair keeps on `mains-sequencer` touches no net more and opens
+/// nothing; the ones that traded a connection for a short are refused.
+///
+/// Until 2026-12-19 this board, 400mm long, was routed on three times the track
+/// pitch because of its length, and held 11 shorts, 63 pins on no copper and 10
+/// nets in pieces. On the pitch it holds one short, 62 such pins and no net in
+/// pieces. The router's own count of open connections went from 41 to 44 while
+/// ten shorts went: it counts what it laid, shorted or not.
 #[test]
-fn mains_sequencer_keeps_its_shorts_and_open_connections_when_repair_would_trade_them() {
+fn mains_sequencer_is_repaired_and_trades_no_connection_for_a_short() {
     let routed = route("examples/mains-sequencer.cypcb", "mains.cypcb");
     assert!(
-        !routed.said.contains(", repaired"),
-        "an attempt that trades was kept:\n{}",
+        routed.said.contains(", repaired"),
+        "the winner was not repaired:\n{}",
         routed.said
     );
     assert!(
-        routed.said.contains("41 connection(s) could not be routed"),
+        routed.said.contains("44 connection(s) could not be routed"),
         "{}",
         routed.said
     );
-    assert!(
-        routed.said.contains("11 of them copper touching copper"),
+    assert_eq!(
+        (routed.shorts, routed.open_pins, routed.split_nets),
+        (1, 62, 0),
         "{}",
         routed.said
     );

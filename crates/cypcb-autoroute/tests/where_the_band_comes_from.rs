@@ -50,21 +50,8 @@ fn trajectory(filename: &str, price: f64) -> (Vec<usize>, u32, bool) {
         ..AutorouteConfig::default()
     };
 
-    let resolution = config.resolve_adaptive_grid_resolution(
-        &rules,
-        world
-            .board_info()
-            .expect("the fixture has a board")
-            .0
-            .width
-            .raw(),
-        world
-            .board_info()
-            .expect("the fixture has a board")
-            .0
-            .height
-            .raw(),
-    );
+    let (size, layers) = world.board_info().expect("the fixture has a board");
+    let resolution = config.resolve_adaptive_grid_resolution(&rules, &size, &layers);
     let mut grid =
         RoutingGrid::from_board(&mut world, &library, &rules, resolution).expect("the grid builds");
 

@@ -1490,7 +1490,7 @@ sentence. A board whose pads collide on the grid is a board
 fault; the grid is only how it is detected.
 
 **1. What the resolution is a function of.** One cell is one legal track
-position. `resolve_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:415`)
+position. `resolve_grid_resolution` (`crates/cypcb-autoroute/src/lib.rs:426`)
 takes the fab table for net 0 and returns `min_trace_width + min_clearance`,
 floored at 10 um. The comment records the measurement that settled it: a
 half-clearance grid let two nets sit in adjacent cells whose copper overlapped -
@@ -1504,17 +1504,19 @@ the code no longer has. It is archaeology, and the honest citation is the commit
 and day it was taken: `a0ee08f`, 2026-08-05, which is what the source line below
 already gives.
 
-`resolve_adaptive_grid_resolution` (`:398`) then applies three things in order.
+`resolve_adaptive_grid_resolution` (`:452`) then applies three things in order.
 An explicit `grid_resolution_nm` **returns immediately**, before anything else
 in the function - it is an instruction and not a hint, and the comment says a
 caller asking for 0.254 mm on a 100 mm board used to get 0.508 mm in silence.
 Otherwise a board wider or taller than 80 mm is coarsened by 2, and above 200 mm
-by 3. Finally `params.density`, clamped to 0.5 to 2.0, divides the result, so
-density above 1 gives a finer grid. The 10 um floor applies throughout.
+by 3, if its grid would have more than 750,000 cells over all layers - until
+2026-12-19 whatever the count. Finally `params.density`, clamped to 0.5 to 2.0,
+divides the result, so density above 1 gives a finer grid. The 10 um floor
+applies throughout.
 
-So the resolution is a function of the fab table, the board's larger dimension
-and one tuning parameter - and of nothing about the parts on the board. That
-last clause is the rule.
+So the resolution is a function of the fab table, the size and layers of the
+board and one tuning parameter - and of nothing about the parts on the board.
+That last clause is the rule.
 
 **2. What the grid costs in accuracy, and it is worse than half a cell.** A pad
 centre is snapped by integer division, not by rounding: `nm_to_grid_x`
@@ -1528,7 +1530,7 @@ one. Worst case radially is `resolution * sqrt(2)`.
 | JLCPCB standard, 2 layer (0.127 + 0.127) | 0.254 mm | 0.359 mm |
 | JLCPCB standard, 4 layer (0.100 + 0.100) | 0.200 mm | 0.283 mm |
 | JLCPCB advanced, 4 layer (0.090 + 0.090) | 0.180 mm | 0.255 mm |
-| any of the above on a board over 80 mm | doubled | doubled |
+| any of the above on a board over 80 mm and 750,000 cells | doubled | doubled |
 
 The comparison is the point: on the two-layer table the worst-case snap of
 0.359 mm is 72 percent of the 0.5 mm pad pitch of the LQFP-64 that `qfp_fanout`

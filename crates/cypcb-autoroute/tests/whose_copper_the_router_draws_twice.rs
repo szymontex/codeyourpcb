@@ -80,9 +80,7 @@ fn counted(fixture: &str) -> Counts {
     let config = AutorouteConfig::default();
 
     let resolution = match world.board_info() {
-        Some((size, _)) => {
-            config.resolve_adaptive_grid_resolution(&rules, size.width.raw(), size.height.raw())
-        }
+        Some((size, layers)) => config.resolve_adaptive_grid_resolution(&rules, &size, &layers),
         None => config.resolve_grid_resolution(&rules),
     };
     let mut grid = RoutingGrid::from_board(&mut world, &library, &rules, resolution)

@@ -150,9 +150,7 @@ fn pad_facts(fixture: &str) -> (i64, Vec<PadFact>, Vec<EntryFact>) {
     // The same resolution rule the router resolves, so "off-grid" means off
     // the grid this board was routed on and not off some grid this test chose.
     let resolution = match world.board_info() {
-        Some((size, _)) => {
-            config.resolve_adaptive_grid_resolution(&rules, size.width.raw(), size.height.raw())
-        }
+        Some((size, layers)) => config.resolve_adaptive_grid_resolution(&rules, &size, &layers),
         None => config.resolve_grid_resolution(&rules),
     };
     let grid = RoutingGrid::from_board(&mut world, &library, &rules, resolution)
