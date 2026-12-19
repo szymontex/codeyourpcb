@@ -102,6 +102,10 @@ pub struct PcbEngine {
     source: String,
     /// DRC violations from the last load.
     violations: Vec<DrcViolation>,
+    /// What the design accepts out of the last check.
+    accepted: Vec<cypcb_drc::Accepted>,
+    /// `accept` statements the last check found nothing for.
+    unmatched: Vec<cypcb_drc::Unmatched>,
     /// Parse and sync errors from the last load, with the line each is on.
     diagnostics: Vec<SourceDiagnostic>,
     /// Time taken for last DRC run in milliseconds.
@@ -127,6 +131,8 @@ impl PcbEngine {
             fetched_footprints: std::collections::HashMap::new(),
             source: String::new(),
             violations: Vec::new(),
+            accepted: Vec::new(),
+            unmatched: Vec::new(),
             diagnostics: Vec::new(),
             drc_duration_ms: 0,
             #[cfg(any(feature = "native", feature = "wasm"))]
@@ -399,6 +405,8 @@ impl PcbEngine {
         self.source = source.to_string();
         self.world.clear();
         self.violations.clear();
+        self.accepted.clear();
+        self.unmatched.clear();
         self.drc_duration_ms = 0;
 
         // Parse the source
@@ -524,6 +532,8 @@ impl PcbEngine {
         self.source = source.to_string();
         self.world.clear();
         self.violations.clear();
+        self.accepted.clear();
+        self.unmatched.clear();
         self.diagnostics.clear();
         self.drc_duration_ms = 0;
 
@@ -823,7 +833,19 @@ impl PcbEngine {
     /// span - so every squiggle landed on line 1 whatever line the fault was
     /// on. The span is carried across as a line and column here instead.
     pub fn get_diagnostics_json(&self) -> String {
-        serde_json::to_string(&self.diagnostics).unwrap_or_else(|_| "[]".to_string())
+        // The statements that accept nothing are read from the last check and
+        // not from the load: copper drawn since can give one its finding.
+        let unmatched = self.unmatched.iter().map(|unmatched| {
+            SourceDiagnostic::from_span(
+                format!("This accepts nothing: {}", unmatched.why),
+                &self.source,
+                unmatched.span.start,
+                unmatched.span.end,
+            )
+        });
+        let all: Vec<SourceDiagnostic> =
+            self.diagnostics.iter().cloned().chain(unmatched).collect();
+        serde_json::to_string(&all).unwrap_or_else(|_| "[]".to_string())
     }
 
     /// The table the board is checked against, named as `cypcb check` names
@@ -1097,6 +1119,8 @@ impl PcbEngine {
         let rules = DesignRules::from_constraints(&self.preset().constraints());
         let result = run_drc(&mut self.world, &rules);
         self.violations = result.violations;
+        self.accepted = result.accepted;
+        self.unmatched = result.unmatched;
         self.drc_duration_ms = result.duration_ms;
     }
 
@@ -1304,6 +1328,8 @@ impl PcbEngine {
     fn populate_from_snapshot(&mut self, snapshot: &BoardSnapshot) {
         self.world.clear();
         self.violations.clear();
+        self.accepted.clear();
+        self.unmatched.clear();
 
         // Create board entity if present
         if let Some(board) = &snapshot.board {
@@ -1824,6 +1850,19 @@ impl PcbEngine {
             .map(|v| ViolationInfo::from_drc_located(v, &self.world, &self.source))
             .collect();
 
+        let accepted = self
+            .accepted
+            .iter()
+            .map(|accepted| AcceptedInfo {
+                finding: ViolationInfo::from_drc_located(
+                    &accepted.violation,
+                    &self.world,
+                    &self.source,
+                ),
+                reason: accepted.reason.clone(),
+            })
+            .collect();
+
         // Build trace info
         let traces = self.collect_traces();
 
@@ -1848,6 +1887,7 @@ impl PcbEngine {
             components,
             nets,
             violations,
+            accepted,
             traces,
             vias,
             ratsnest,
@@ -2965,6 +3005,7 @@ mod tests {
             ],
             nets: vec![],
             violations: vec![],
+            accepted: vec![],
             traces: vec![],
             vias: vec![],
             ratsnest: vec![],

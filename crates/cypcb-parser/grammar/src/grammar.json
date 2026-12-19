@@ -110,6 +110,10 @@
         {
           "type": "SYMBOL",
           "name": "assert_statement"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "accept_statement"
         }
       ]
     },
@@ -3634,6 +3638,101 @@
         {
           "type": "FIELD",
           "name": "name",
+          "content": {
+            "type": "SYMBOL",
+            "name": "identifier"
+          }
+        }
+      ]
+    },
+    "accept_statement": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "accept"
+        },
+        {
+          "type": "FIELD",
+          "name": "finding",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "on"
+        },
+        {
+          "type": "FIELD",
+          "name": "subject",
+          "content": {
+            "type": "SYMBOL",
+            "name": "accept_subject"
+          }
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "FIELD",
+                "name": "subject",
+                "content": {
+                  "type": "SYMBOL",
+                  "name": "accept_subject"
+                }
+              }
+            ]
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "because"
+        },
+        {
+          "type": "FIELD",
+          "name": "reason",
+          "content": {
+            "type": "SYMBOL",
+            "name": "string"
+          }
+        }
+      ]
+    },
+    "accept_subject": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "SEQ",
+          "members": [
+            {
+              "type": "STRING",
+              "value": "net"
+            },
+            {
+              "type": "FIELD",
+              "name": "net",
+              "content": {
+                "type": "SYMBOL",
+                "name": "net_name"
+              }
+            }
+          ]
+        },
+        {
+          "type": "SYMBOL",
+          "name": "pin_ref"
+        },
+        {
+          "type": "FIELD",
+          "name": "part",
           "content": {
             "type": "SYMBOL",
             "name": "identifier"

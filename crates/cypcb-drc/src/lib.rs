@@ -40,12 +40,14 @@
 //! }
 //! ```
 
+pub mod accepted;
 pub mod net_rules;
 pub mod presets;
 pub mod rules;
 pub mod table_choice;
 pub mod violation;
 
+pub use accepted::{Accepted, Unmatched};
 pub use net_rules::{copper_layer_count, preset_for_world, ruleset_for_world};
 pub use presets::{DesignRules, Preset, PresetRules};
 /// The trace width that hits an impedance target in a given stack position.
@@ -69,6 +71,11 @@ pub struct DrcResult {
     pub violations: Vec<DrcViolation>,
     /// Time taken to run DRC in milliseconds (for performance tracking).
     pub duration_ms: u64,
+    /// What the design accepts with an `accept` statement. Found like the
+    /// rest, and not among the violations.
+    pub accepted: Vec<Accepted>,
+    /// The `accept` statements nothing on the board matches.
+    pub unmatched: Vec<Unmatched>,
 }
 
 impl DrcResult {
@@ -79,7 +86,7 @@ impl DrcResult {
     /// ```
     /// use cypcb_drc::DrcResult;
     ///
-    /// let result = DrcResult { violations: vec![], duration_ms: 10 };
+    /// let result = DrcResult { duration_ms: 10, ..DrcResult::default() };
     /// assert!(result.passed());
     /// ```
     pub fn passed(&self) -> bool {
@@ -93,7 +100,7 @@ impl DrcResult {
     /// ```
     /// use cypcb_drc::DrcResult;
     ///
-    /// let result = DrcResult { violations: vec![], duration_ms: 10 };
+    /// let result = DrcResult { duration_ms: 10, ..DrcResult::default() };
     /// assert_eq!(result.violation_count(), 0);
     /// ```
     pub fn violation_count(&self) -> usize {
@@ -241,6 +248,8 @@ pub fn run_drc(world: &mut BoardWorld, rules: &DesignRules) -> DrcResult {
     // Build lookups from ECS once, then annotate all violations.
     enrich_violation_messages(&mut violations, world);
 
+    let (violations, accepted, unmatched) = accepted::accept(world, violations);
+
     #[cfg(not(target_arch = "wasm32"))]
     let duration_ms = start.elapsed().as_millis() as u64;
     #[cfg(target_arch = "wasm32")]
@@ -249,6 +258,8 @@ pub fn run_drc(world: &mut BoardWorld, rules: &DesignRules) -> DrcResult {
     DrcResult {
         violations,
         duration_ms,
+        accepted,
+        unmatched,
     }
 }
 
@@ -417,6 +428,7 @@ mod tests {
                 Point::ORIGIN,
             )],
             duration_ms: 5,
+            ..DrcResult::default()
         };
 
         assert!(!result.passed());

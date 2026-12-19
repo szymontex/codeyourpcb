@@ -175,9 +175,21 @@ impl WatchCommand {
             }
         };
         let drc = run_drc(&mut world, &preset.rules());
+        // Counted, not listed: `cypcb check` gives each with its reason, and
+        // this is the line a person glances at after every save.
+        let accepted = match drc.accepted.len() {
+            0 => String::new(),
+            count => format!(", {count} accepted by the design"),
+        };
+        for unmatched in &drc.unmatched {
+            eprintln!(
+                "warning: `{}` accepts nothing: {}",
+                unmatched.statement, unmatched.why
+            );
+        }
         if drc.violations.is_empty() {
             println!(
-                "OK: {} passed DRC against {} in {}ms",
+                "OK: {} passed DRC against {} in {}ms{accepted}",
                 self.file.display(),
                 preset.name(),
                 drc.duration_ms
@@ -186,7 +198,7 @@ impl WatchCommand {
         }
 
         println!(
-            "{} DRC violation(s) against {}:",
+            "{} DRC violation(s) against {}{accepted}:",
             drc.violations.len(),
             preset.name()
         );

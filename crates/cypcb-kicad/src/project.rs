@@ -233,6 +233,32 @@ pub fn rules_of_project(text: &str) -> Option<ProjectRules> {
     (found != ProjectRules::default()).then_some(found)
 }
 
+/// The findings a project file tells KiCad's checker to leave out.
+///
+/// One is written `kind|x|y|id|id`, and since KiCad 7 as a pair of that and a
+/// comment. The ids are the file's own name for an item, which this reader
+/// does not keep, so an exclusion cannot be turned into a statement about two
+/// parts here; what it was about and why can still be told to a person.
+pub fn exclusions_of_project(text: &str) -> Vec<(String, String)> {
+    let Ok(value) = serde_json::from_str::<serde_json::Value>(text) else {
+        return Vec::new();
+    };
+    value["board"]["design_settings"]["drc_exclusions"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|entry| {
+            let (finding, comment) = match entry {
+                serde_json::Value::Array(pair) => (pair.first()?, pair.get(1)),
+                alone => (alone, None),
+            };
+            let kind = finding.as_str()?.split('|').next()?.to_string();
+            let comment = comment.and_then(|text| text.as_str()).unwrap_or_default();
+            Some((kind, comment.to_string()))
+        })
+        .collect()
+}
+
 pub fn write_project(rules: KicadDesignRules, stem: &str, extras: &ProjectExtras) -> String {
     format!(
         r#"{{

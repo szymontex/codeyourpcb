@@ -842,6 +842,16 @@ pub fn sync_ast_to_world(
             .collect(),
     );
 
+    world.set_accepted(
+        definitions
+            .iter()
+            .filter_map(|def| match def {
+                Definition::Accept(accept) => Some(accept.clone()),
+                _ => None,
+            })
+            .collect(),
+    );
+
     world.set_assertions(
         definitions
             .iter()
@@ -949,6 +959,9 @@ pub fn sync_ast_to_world(
             // Rides onto the model beside the assertions, below: a pair is a
             // claim about two nets, checked once the copper is in place.
             Definition::DiffPair(_) => {}
+            // So is an accepted finding: the checker reads it once it has
+            // something to find.
+            Definition::Accept(_) => {}
         }
     }
 

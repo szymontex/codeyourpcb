@@ -75,6 +75,38 @@ fn line_of(source: &str, offset: usize) -> usize {
 }
 
 impl CheckCommand {
+    /// What the design accepts, with its reasons, and the statements that
+    /// accept nothing.
+    ///
+    /// A finding put aside is still a finding: it is printed every time, so a
+    /// reader of this report knows what a reader of the file knows.
+    fn report_accepted(&self, drc: &cypcb_drc::DrcResult, source: &str) {
+        if !drc.accepted.is_empty() {
+            eprintln!("Accepted by the design:");
+        }
+        for accepted in &drc.accepted {
+            eprintln!(
+                "  {}:{}: {} at ({:.3}mm, {:.3}mm): {}",
+                self.file.display(),
+                line_of(source, accepted.span.start),
+                accepted.violation.kind,
+                accepted.violation.location.x.to_mm(),
+                accepted.violation.location.y.to_mm(),
+                accepted.violation.message
+            );
+            eprintln!("      because {}", accepted.reason);
+        }
+        for unmatched in &drc.unmatched {
+            eprintln!(
+                "warning: {}:{}: `{}` accepts nothing: {}",
+                self.file.display(),
+                line_of(source, unmatched.span.start),
+                unmatched.statement,
+                unmatched.why
+            );
+        }
+    }
+
     /// Run the check command.
     pub fn run(&self) -> Result<()> {
         // A KiCad board goes to the importer, and everything below this point
@@ -133,6 +165,8 @@ impl CheckCommand {
                     "checked": false,
                     "violations": [],
                     "summary": {},
+                    "accepted": [],
+                    "unmatched": [],
                     "ok": true,
                 }))?;
                 return Ok(());
@@ -152,6 +186,8 @@ impl CheckCommand {
                     "checked": false,
                     "violations": [],
                     "summary": {},
+                    "accepted": [],
+                    "unmatched": [],
                     "ok": true,
                 }))?;
                 return Ok(());
@@ -167,6 +203,31 @@ impl CheckCommand {
         let preset = crate::preset_choice::resolve(self.preset.as_deref(), &world)?;
 
         let drc = run_drc(&mut world, &preset.rules());
+        let accepted: Vec<serde_json::Value> = drc
+            .accepted
+            .iter()
+            .map(|accepted| {
+                serde_json::json!({
+                    "kind": accepted.violation.kind.to_string(),
+                    "message": accepted.violation.message,
+                    "x_mm": accepted.violation.location.x.to_mm(),
+                    "y_mm": accepted.violation.location.y.to_mm(),
+                    "reason": accepted.reason,
+                    "line": line_of(source, accepted.span.start),
+                })
+            })
+            .collect();
+        let unmatched: Vec<serde_json::Value> = drc
+            .unmatched
+            .iter()
+            .map(|unmatched| {
+                serde_json::json!({
+                    "statement": unmatched.statement,
+                    "why": unmatched.why,
+                    "line": line_of(source, unmatched.span.start),
+                })
+            })
+            .collect();
 
         if drc.violations.is_empty() {
             if self.output == ReportFormat::Json {
@@ -176,6 +237,8 @@ impl CheckCommand {
                     "checked": true,
                     "violations": [],
                     "summary": {},
+                    "accepted": accepted,
+                    "unmatched": unmatched,
                     "ok": true,
                 }))?;
                 return Ok(());
@@ -186,6 +249,7 @@ impl CheckCommand {
                 preset.name(),
                 drc.duration_ms
             );
+            self.report_accepted(&drc, source);
             return Ok(());
         }
 
@@ -238,6 +302,8 @@ impl CheckCommand {
                 "checked": true,
                 "violations": violations,
                 "summary": summary,
+                "accepted": accepted,
+                "unmatched": unmatched,
                 "ok": false,
             }))?;
             std::process::exit(1);
@@ -399,6 +465,7 @@ impl CheckCommand {
             eprintln!("  copper touching copper at 0.00mm: {}", shorts);
         }
 
+        self.report_accepted(&drc, source);
         report_rules_the_fab_never_stated(&preset, &drc.violations, &preset.rules());
 
         std::process::exit(1);

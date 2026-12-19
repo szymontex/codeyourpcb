@@ -18,15 +18,15 @@
 //! and compares the ASTs.
 
 use crate::ast::{
-    format_pad_number, AssertDef, AssertExpression, AssertOperand, BoardDef, ComparisonOp,
-    ComponentDef, ComponentKind, CoverageSense, Definition, DiffPairDef, Dimension, DimensionDef,
-    EdgeConnectorDef, FootprintDef, HatchDef, Identifier, ImplementsClause, ImportDef,
-    InterfaceDef, LayerCoverageDef, LayerType, ModuleDef, ModuleInstance, NetAssignment,
-    NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef, PadShape, PhysicalValue,
-    PinDeclaration, PinId, PinRef, PortConnection, PositionExpr, RotationExpr, SilkDef,
-    SizeProperty, SourceFile, Span, StackupDef, StackupLayer, StackupSheetDef, StringLit,
-    TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective,
-    TracePath, TraceVia, ZoneDef, ZoneKind,
+    format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
+    BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, Definition, DiffPairDef,
+    Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
+    ImplementsClause, ImportDef, InterfaceDef, LayerCoverageDef, LayerType, ModuleDef,
+    ModuleInstance, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef,
+    PadShape, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
+    RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
+    StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc,
+    TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::lexer::{tokenize, Token, TokenKind};
@@ -150,6 +150,10 @@ pub fn read(source: &str) -> ParseResult<SourceFile> {
             },
             "interface" => match reader.interface(start) {
                 Some(def) => definitions.push(Definition::Interface(def)),
+                None => reader.skip_to_next_definition(),
+            },
+            "accept" => match reader.accept(start) {
+                Some(def) => definitions.push(Definition::Accept(def)),
                 None => reader.skip_to_next_definition(),
             },
             "assert" => match reader.assertion(start) {
@@ -788,6 +792,7 @@ impl<'a> Reader<'a> {
             "interface",
             "import",
             "assert",
+            "accept",
             "outline",
         ];
 
@@ -2024,6 +2029,70 @@ impl<'a> Reader<'a> {
             negative,
             match_lengths,
             span: Span::new(start, self.behind()),
+        })
+    }
+
+    /// `accept "courtyard-clearance" on J1, J2 because "one shroud"`.
+    fn accept(&mut self, start: usize) -> Option<AcceptDef> {
+        self.bump(); // `accept`
+        let Some(finding) = self.string() else {
+            self.unexpected("the kind of finding in quotes, like `\"courtyard-clearance\"`");
+            return None;
+        };
+        if !self.eat_word("on") {
+            self.unexpected("`on` and what the finding is about");
+            return None;
+        }
+        let mut subjects = Vec::new();
+        loop {
+            subjects.push(self.accept_subject()?);
+            if !self.eat(&TokenKind::Comma) {
+                break;
+            }
+        }
+        if !self.eat_word("because") {
+            self.unexpected("`because` and the reason in quotes");
+            return None;
+        }
+        let Some(reason) = self.string() else {
+            self.unexpected("the reason in quotes");
+            return None;
+        };
+        Some(AcceptDef {
+            finding,
+            subjects,
+            reason,
+            span: Span::new(start, self.behind()),
+        })
+    }
+
+    /// `J1`, `U1.4` or `net VCC`.
+    fn accept_subject(&mut self) -> Option<AcceptSubject> {
+        if self.eat_word("net") {
+            let Some(name) = self.net_name() else {
+                self.unexpected("a net name");
+                return None;
+            };
+            return Some(AcceptSubject::Net { name });
+        }
+        let start = self.here();
+        let Some(name) = self.identifier() else {
+            self.unexpected("a part like `J1`, a pin like `U1.4`, or `net` and a name");
+            return None;
+        };
+        if !self.eat(&TokenKind::Dot) {
+            return Some(AcceptSubject::Part { name });
+        }
+        let Some(pin) = self.pin_id() else {
+            self.unexpected("a pin number or name");
+            return None;
+        };
+        Some(AcceptSubject::Pin {
+            pin: PinRef {
+                component: name,
+                pin,
+                span: Span::new(start, self.behind()),
+            },
         })
     }
 

@@ -1,5 +1,77 @@
 [
   {
+    "type": "accept_statement",
+    "named": true,
+    "fields": {
+      "finding": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "reason": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "string",
+            "named": true
+          }
+        ]
+      },
+      "subject": {
+        "multiple": true,
+        "required": true,
+        "types": [
+          {
+            "type": "accept_subject",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "accept_subject",
+    "named": true,
+    "fields": {
+      "net": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "net_name",
+            "named": true
+          }
+        ]
+      },
+      "part": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "identifier",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "pin_ref",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "assert_comparison",
     "named": true,
     "fields": {
@@ -1699,6 +1771,10 @@
       "required": false,
       "types": [
         {
+          "type": "accept_statement",
+          "named": true
+        },
+        {
           "type": "assert_statement",
           "named": true
         },
@@ -3087,6 +3163,10 @@
     "named": false
   },
   {
+    "type": "accept",
+    "named": false
+  },
+  {
     "type": "all",
     "named": false
   },
@@ -3104,6 +3184,10 @@
   },
   {
     "type": "at",
+    "named": false
+  },
+  {
+    "type": "because",
     "named": false
   },
   {
@@ -3450,6 +3534,10 @@
   },
   {
     "type": "ohm",
+    "named": false
+  },
+  {
+    "type": "on",
     "named": false
   },
   {

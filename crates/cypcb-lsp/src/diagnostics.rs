@@ -112,6 +112,31 @@ pub fn run_diagnostics(doc: &DocumentState) -> Vec<Diagnostic> {
         }
     }
 
+    // 6. What the design accepts, on the statement that accepts it. A note
+    //    rather than silence: the finding is still there, and the line that
+    //    put it aside is where a reader asks what it was.
+    for accepted in &doc.accepted {
+        diagnostics.push(on_statement(
+            doc,
+            accepted.span,
+            "info",
+            "cypcb::accepted",
+            format!(
+                "Accepted: {}: {}",
+                accepted.violation.kind, accepted.violation.message
+            ),
+        ));
+    }
+    for unmatched in &doc.unmatched {
+        diagnostics.push(on_statement(
+            doc,
+            unmatched.span,
+            "warning",
+            "cypcb::accepts-nothing",
+            format!("This accepts nothing: {}", unmatched.why),
+        ));
+    }
+
     // Cap diagnostics
     if diagnostics.len() > MAX_DIAGNOSTICS {
         let overflow = diagnostics.len() - MAX_DIAGNOSTICS;
@@ -130,6 +155,28 @@ pub fn run_diagnostics(doc: &DocumentState) -> Vec<Diagnostic> {
     }
 
     diagnostics
+}
+
+/// A diagnostic underlining a whole statement.
+fn on_statement(
+    doc: &DocumentState,
+    span: cypcb_parser::ast::Span,
+    severity: &'static str,
+    code: &str,
+    message: String,
+) -> Diagnostic {
+    let start = doc.offset_to_position(span.start);
+    let end = doc.offset_to_position(span.end);
+    Diagnostic {
+        start_line: start.line,
+        start_col: start.character,
+        end_line: end.line,
+        end_col: end.character,
+        severity,
+        code: code.to_string(),
+        source: "cypcb",
+        message,
+    }
 }
 
 /// One violation per contact, worst first, in the order they arrived.
@@ -548,6 +595,40 @@ mod tests {
             diagnostic.start_col, column,
             "the squiggle belongs under the name, not under the keyword"
         );
+    }
+
+    /// The finding leaves the problems and stays on the line that accepts it.
+    #[test]
+    fn an_accepted_finding_is_a_note_on_its_own_statement() {
+        let board = "version 1\nboard b {\n    size 20mm x 20mm\n    layers 2\n}\n\
+                     component J1 connector \"PIN-HDR-1x2\" { value \"A\" at 9mm, 9mm }\n";
+        let statement = "accept \"unconnected-pin\" on J1.1 because \"spare\"";
+        let stale = "accept \"unconnected-pin\" on J7.1 because \"gone\"";
+        let open = |source: &str| {
+            let doc = make_doc(source);
+            let all = run_diagnostics(&doc);
+            let pins = all
+                .iter()
+                .filter(|diagnostic| diagnostic.message.contains("Unconnected pin"))
+                .filter(|diagnostic| diagnostic.severity != "info")
+                .count();
+            (all, pins)
+        };
+        assert_eq!(open(board).1, 2);
+
+        let (all, pins) = open(&format!("{board}{statement}\n{stale}\n"));
+        assert_eq!(pins, 1, "{all:?}");
+        let note = |code: &str| {
+            all.iter()
+                .find(|diagnostic| diagnostic.code == code)
+                .unwrap_or_else(|| panic!("{code}: {all:?}"))
+        };
+        let accepted = note("cypcb::accepted");
+        assert_eq!((accepted.severity, accepted.start_line), ("info", 6));
+        assert_eq!(accepted.end_col as usize, statement.len());
+        let unmatched = note("cypcb::accepts-nothing");
+        assert_eq!((unmatched.severity, unmatched.start_line), ("warning", 7));
+        assert!(unmatched.message.contains("J7"), "{unmatched:?}");
     }
 
     /// A fab the tool does have says nothing at all.

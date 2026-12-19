@@ -49,6 +49,9 @@ They carry two sources:
 - `cypcb` - a `fab` name this tool does not have, as a warning with the code
   `cypcb::unknown-fab` on the name. The board is still checked, against the
   JLCPCB table for its layer count, and the message names that table.
+- `cypcb` - on an `accept` statement: a note with the code `cypcb::accepted`
+  for each finding it puts aside, and a warning with the code
+  `cypcb::accepts-nothing` when it matches none.
 
 The list is capped at 100 diagnostics per file, with a final entry saying how
 many were dropped.

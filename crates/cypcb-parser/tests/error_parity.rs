@@ -27,6 +27,22 @@ struct Case {
 
 const BAD: &[Case] = &[
     Case {
+        what: "an accepted finding with no reason",
+        source: "accept \"unconnected-pin\" on U1.4\n",
+    },
+    Case {
+        what: "an accepted finding about nothing",
+        source: "accept \"unconnected-pin\" because \"NC\"\n",
+    },
+    Case {
+        what: "an accepted finding whose kind is not quoted",
+        source: "accept clearance on J1, J2 because \"one shroud\"\n",
+    },
+    Case {
+        what: "an accepted finding with a comma and nothing after it",
+        source: "accept \"clearance\" on J1, because \"one shroud\"\n",
+    },
+    Case {
         what: "a courtyard centre with one coordinate",
         source: "footprint HEADER {\n    courtyard 2mm x 4mm at 0mm\n}\n",
     },
