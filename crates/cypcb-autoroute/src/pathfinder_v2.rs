@@ -1405,7 +1405,10 @@ fn foreign_cells_in_via_keepout(
                     // 336 -> 392, because a keepout disc covers many more pad
                     // cells than trace cells on a dense board.
                     pads += 1;
-                } else if matches!(
+                }
+                // Asked of every cell, not after the two above: hand copper
+                // in a pad's reach or beside a route is still hand copper.
+                if matches!(
                     grid.fixed_owner(cx as u32, cy as u32, layer as usize),
                     Some(owner) if owner != net_id
                 ) && (dx * dx + dy * dy) * res * res < touch_nm * touch_nm
@@ -2521,6 +2524,9 @@ mod tests {
     fn the_search_does_not_drill_into_another_nets_copper_from_the_file() {
         let mut grid = make_test_grid(40, 40, 100_000, 4);
         grid.set_fixed_copper(22, 20, TOP as usize, 2);
+        // In the reach of a third net's pad, as the file's traces between the
+        // pads of a fine-pitch connector are: the pad must not hide them.
+        grid.set_pad_owner(22, 20, TOP as usize, 3);
         let rules = TestRules::new();
         let constraints = rules.constraints_for_net(1);
         let touch_nm = constraints.min_via_drill.raw() + constraints.min_trace_width.raw() / 2;
