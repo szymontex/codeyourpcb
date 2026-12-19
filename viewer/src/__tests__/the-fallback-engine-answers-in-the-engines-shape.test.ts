@@ -116,6 +116,7 @@ const QUESTIONS: Record<Exclude<keyof PcbEngine, 'free'>, { ask: Question; excep
     except: 'the mock exports nothing; the engine writes DSL, which is plain text',
     share: (kind) => kind === 'empty text' || kind === 'plain text',
   },
+  copper_to_save: { ask: (e) => e.copper_to_save(BOARD) },
   design_as_dsl: {
     ask: (e) => e.design_as_dsl(),
     except: 'the mock holds no design it could write; the engine writes the board as DSL, which is plain text',
@@ -179,6 +180,7 @@ const REACHED_BY: Record<keyof WasmPcbEngine, keyof PcbEngine | { unreached: str
   run_drc_incremental: 'run_drc_incremental',
   trace_count: 'trace_count',
   export_traces_as_dsl: 'export_traces_as_dsl',
+  copper_to_save: 'copper_to_save',
   design_as_dsl: 'design_as_dsl',
   design_not_written: 'design_not_written',
   get_min_clearance_nm: 'get_min_clearance_nm',

@@ -142,7 +142,7 @@ describe('the desktop app asks the same guard', () => {
     const kicad = handler.indexOf("if (loadedKind === 'kicad_pcb')");
     expect(kicad, 'a KiCad board goes out with trace blocks on its text').toBeGreaterThan(-1);
     expect(handler.indexOf('engine.design_as_dsl()', kicad)).toBeGreaterThan(kicad);
-    expect(kicad).toBeLessThan(handler.indexOf('mergeTracesIntoDsl('));
+    expect(kicad).toBeLessThan(handler.indexOf('withTracesOf('));
   });
 
   it('names what the design leaves out before the desktop writes it', () => {

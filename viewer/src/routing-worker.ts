@@ -14,6 +14,7 @@
  */
 
 import { loadDesignInto, type DesignLoader } from './design-load';
+import { copperToSave } from './trace-persist';
 import type { PadInfo, SilkShape } from './types';
 import { isWorkerRequest, type WorkerResponse } from './worker-protocol';
 
@@ -41,7 +42,7 @@ interface RoutingEngine {
   load_kicad(source: string): string;
   auto_route_with_params(params: string): string;
   auto_route_debug(params: string): string;
-  export_traces_as_dsl(): string;
+  copper_to_save(text: string): string;
   free(): void;
 }
 
@@ -91,7 +92,7 @@ ctx.onmessage = async (event: MessageEvent<unknown>): Promise<void> => {
     }
 
     const result = engine.auto_route_with_params(request.params);
-    const traces = engine.export_traces_as_dsl();
+    const { traces } = copperToSave(engine, request.design.source);
     post({ type: 'routed', result, traces });
   } catch (error) {
     post({ type: 'failed', error: `${error}` });

@@ -72,6 +72,19 @@ export class PcbEngine {
      */
     auto_route_with_params(params_json: string): string;
     /**
+     * What to write so that `text` becomes the board on the screen.
+     *
+     * Answers `{"source": ..., "traces": ...}`: the text without the `trace`
+     * blocks whose copper has been moved or deleted here, and blocks for the
+     * copper the rest of it does not state. The host puts the second in its
+     * own section of the first.
+     *
+     * [`Self::export_traces_as_dsl`] is every trace there is, and a host that
+     * put those beside the text wrote each hand-written trace again on every
+     * save, and found a deleted one back on the next load.
+     */
+    copper_to_save(text: string): string;
+    /**
      * The whole board as a `.cypcb` design - the text `from-kicad` writes.
      *
      * A KiCad board is saved as a design of this language, beside the file it
@@ -372,6 +385,7 @@ export interface InitOutput {
     readonly pcbengine_auto_route_debug: (a: number, b: number, c: number, d: number) => void;
     readonly pcbengine_auto_route_variants: (a: number, b: number) => void;
     readonly pcbengine_auto_route_with_params: (a: number, b: number, c: number, d: number) => void;
+    readonly pcbengine_copper_to_save: (a: number, b: number, c: number, d: number) => void;
     readonly pcbengine_design_as_dsl: (a: number, b: number) => void;
     readonly pcbengine_design_not_written: (a: number, b: number) => void;
     readonly pcbengine_drc_table: (a: number, b: number) => void;

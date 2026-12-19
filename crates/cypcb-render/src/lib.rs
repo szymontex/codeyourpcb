@@ -119,6 +119,8 @@ pub struct PcbEngine {
     /// Traces as they stood before an edit, by ticket. Every load forgets
     /// them: a ticket names an entity of the board it was taken from.
     remembered: Vec<TraceState>,
+    /// The files the host gave for the imports of the design on the board.
+    imported: std::collections::HashMap<String, String>,
 }
 
 /// A trace as it stood before an edit, with everything the board holds about
@@ -151,6 +153,7 @@ impl PcbEngine {
             #[cfg(any(feature = "native", feature = "wasm"))]
             model_3d: std::collections::HashMap::new(),
             remembered: Vec::new(),
+            imported: std::collections::HashMap::new(),
         }
     }
 
@@ -361,6 +364,7 @@ impl PcbEngine {
                     );
                 }
             };
+        self.imported = files.clone();
         self.load_source_resolving(source, &cypcb_parser::FromMemory::new(files))
     }
 
@@ -370,6 +374,7 @@ impl PcbEngine {
         // No host files: an import then reports that nothing was supplied,
         // which is a truer answer than the `unknown module` the design used to
         // come back with.
+        self.imported.clear();
         self.load_source_resolving(
             source,
             &cypcb_parser::FromMemory::new(std::collections::HashMap::new()),
@@ -910,6 +915,31 @@ impl PcbEngine {
         cypcb_world::dsl::traces_as_dsl(&mut self.world)
     }
 
+    /// What to write so that `text` becomes the board on the screen.
+    ///
+    /// Answers `{"source": ..., "traces": ...}`: the text without the `trace`
+    /// blocks whose copper has been moved or deleted here, and blocks for the
+    /// copper the rest of it does not state. The host puts the second in its
+    /// own section of the first.
+    ///
+    /// [`Self::export_traces_as_dsl`] is every trace there is, and a host that
+    /// put those beside the text wrote each hand-written trace again on every
+    /// save, and found a deleted one back on the next load.
+    #[cfg(any(feature = "native", feature = "wasm"))]
+    pub fn copper_to_save(&mut self, text: &str) -> String {
+        let mut stated = self.world_of(text);
+        let mut loaded = self.world_of(&self.source);
+        let beside = cypcb_world::dsl::copper_beside(&mut self.world, &mut stated, &mut loaded);
+        let mut source = text.to_string();
+        for (start, end) in beside.outdated.into_iter().rev() {
+            let end = end + usize::from(source[end..].starts_with('\n'));
+            // A block between two blank lines leaves one of them.
+            let alone = source[..start].ends_with("\n\n") && source[end..].starts_with('\n');
+            source.replace_range(start..end + usize::from(alone), "");
+        }
+        serde_json::json!({ "source": source, "traces": beside.written }).to_string()
+    }
+
     /// The whole board as a `.cypcb` design - the text `from-kicad` writes.
     ///
     /// A KiCad board is saved as a design of this language, beside the file it
@@ -1426,6 +1456,26 @@ impl PcbEngine {
             .iter(ecs)
             .map(|(entity, _)| entity)
             .find(|&entity| entity.index() == trace_id)
+    }
+
+    /// The board a text makes, with the footprints and the imported files of the
+    /// one loaded now. What is wrong with the text is said when it is loaded.
+    #[cfg(any(feature = "native", feature = "wasm"))]
+    fn world_of(&self, text: &str) -> BoardWorld {
+        let resolved = cypcb_parser::resolve_imports_from(
+            &parse_source_text(text).value,
+            std::path::Path::new(DESIGN_ORIGIN),
+            &cypcb_parser::FromMemory::new(self.imported.clone()),
+            &mut Vec::new(),
+        );
+        let mut world = BoardWorld::new();
+        let _ = sync_ast_to_world(
+            &resolved,
+            text,
+            &mut world,
+            &mut self.library_to_load_into(),
+        );
+        world
     }
 
     /// Keep a trace as it stands now, and say where it is kept.

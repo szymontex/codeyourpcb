@@ -259,6 +259,155 @@ pub fn routed_traces_as_dsl(world: &mut BoardWorld) -> String {
     traces_as_dsl_filtered(world, true)
 }
 
+/// One piece of copper as a text can state it, whichever world it is in: the
+/// net by its name, because two worlds number their nets apart.
+#[derive(PartialEq)]
+struct Stated {
+    net: Option<String>,
+    trace: Option<WrittenTrace>,
+    via: Option<Via>,
+}
+
+/// The copper a board holds that its text does not.
+pub struct CopperBeside {
+    /// `trace` blocks for all of it.
+    pub written: String,
+    /// Where in the text the blocks are whose copper has been moved or taken
+    /// away since, in order.
+    pub outdated: Vec<(usize, usize)>,
+}
+
+/// What has to be written beside a text for the two to be this board.
+///
+/// `text` is the world the text makes and `loaded` the one the board was loaded
+/// as. A `trace` block whose copper is all on the board is left to say so
+/// itself. One that was loaded and whose copper is not all there any more is
+/// outdated, and what is left of it is written with the rest. One that was
+/// never loaded has been typed since and is nobody's to take out. No trace
+/// comes from anywhere else: a module holds none and an import brings none in.
+///
+/// Copper the text states twice is written once: a save used to append every
+/// trace of the board, so a file holds as many copies of a hand-written one as
+/// it was saved times.
+pub fn copper_beside(
+    world: &mut BoardWorld,
+    text: &mut BoardWorld,
+    loaded: &mut BoardWorld,
+) -> CopperBeside {
+    let loaded: Vec<Stated> = stated(loaded)
+        .into_iter()
+        .map(|(copper, _)| copper)
+        .collect();
+    let (board, _): (Vec<Stated>, Vec<_>) = stated(world).into_iter().unzip();
+    let mut spoken_for = vec![false; board.len()];
+
+    let mut by_block: BTreeMap<(usize, usize), Vec<Stated>> = BTreeMap::new();
+    for (copper, span) in stated(text) {
+        by_block.entry(span).or_default().push(copper);
+    }
+    let mut kept: Vec<Stated> = Vec::new();
+    let mut outdated = Vec::new();
+    for (span, copper) in by_block {
+        let mut found = Vec::new();
+        for piece in &copper {
+            let at = (0..board.len())
+                .find(|at| !spoken_for[*at] && !found.contains(at) && board[*at] == *piece);
+            found.extend(at);
+        }
+        if found.len() < copper.len() && copper.iter().all(|piece| loaded.contains(piece)) {
+            outdated.push(span);
+            continue;
+        }
+        for at in found {
+            spoken_for[at] = true;
+        }
+        kept.extend(copper);
+    }
+
+    let mut traces = Vec::new();
+    let mut vias = Vec::new();
+    let mut written: Vec<&Stated> = Vec::new();
+    for (piece, _) in board
+        .iter()
+        .zip(&spoken_for)
+        .filter(|(_, spoken)| !**spoken)
+    {
+        if kept.contains(piece) || written.contains(&piece) {
+            continue;
+        }
+        written.push(piece);
+        let net = piece.net.as_deref().and_then(|name| world.get_net(name));
+        if let Some((trace, neck, curve)) = &piece.trace {
+            let mut trace = trace.clone();
+            trace.net_id = net;
+            traces.push((trace, *neck, *curve));
+        }
+        if let Some(mut via) = piece.via {
+            via.net_id = net;
+            vias.push(via);
+        }
+    }
+    CopperBeside {
+        written: copper_written(world, traces, &vias),
+        outdated,
+    }
+}
+
+/// Every trace and every via a person or the router placed, with the span of
+/// the block it came from - `(0, 0)` for copper drawn since.
+fn stated(world: &mut BoardWorld) -> Vec<(Stated, (usize, usize))> {
+    use crate::components::trace::{Curve, TraceNeck};
+    use crate::components::SourceSpan;
+
+    let at = |span: Option<&SourceSpan>| span.map_or((0, 0), |s| (s.start_byte, s.end_byte));
+    let ecs = world.ecs_mut();
+    let traces: Vec<(WrittenTrace, (usize, usize))> = in_build_order::<(
+        &Trace,
+        Option<&TraceNeck>,
+        Option<&Curve>,
+        Option<&SourceSpan>,
+    )>(ecs)
+    .into_iter()
+    .map(|(trace, neck, curve, span)| ((trace.clone(), neck.copied(), curve.copied()), at(span)))
+    .collect();
+    let vias: Vec<(Via, (usize, usize))> = in_build_order::<(
+        &Via,
+        Option<&SourceSpan>,
+        bevy_ecs::query::Has<crate::components::Stitched>,
+    )>(ecs)
+    .into_iter()
+    .filter(|(_, _, stitched)| !stitched)
+    .map(|(via, span, _)| (*via, at(span)))
+    .collect();
+
+    let name =
+        |net: Option<crate::NetId>| net.and_then(|net| world.net_name(net)).map(str::to_string);
+    let traces = traces.into_iter().map(|((mut trace, neck, curve), span)| {
+        let net = name(trace.net_id.take());
+        let trace = Some((trace, neck, curve));
+        (
+            Stated {
+                net,
+                trace,
+                via: None,
+            },
+            span,
+        )
+    });
+    let vias = vias.into_iter().map(|(mut via, span)| {
+        let net = name(via.net_id.take());
+        (
+            Stated {
+                net,
+                trace: None,
+                via: Some(via),
+            },
+            span,
+        )
+    });
+    traces.chain(vias).collect()
+}
+
 /// A trace as the blocks the language can write it in: one `width` each.
 ///
 /// A net of a KiCad board runs at several widths on one layer, and a block
@@ -296,8 +445,14 @@ fn one_per_width(trace: Trace, neck: Option<cypcb_core::Nm>) -> Vec<Trace> {
         .collect()
 }
 
+/// A trace with the two things that say how it was drawn.
+type WrittenTrace = (
+    Trace,
+    Option<crate::components::trace::TraceNeck>,
+    Option<crate::components::trace::Curve>,
+);
+
 fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
-    // Collect all traces grouped by net name
     // The neck comes with the trace. It is a separate component, and reading
     // the two in separate passes would pair them by iteration order - which is
     // not an order this project relies on anywhere else and should not start
@@ -305,11 +460,6 @@ fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
     // The curve comes with it too, for the same reason: a trace spawned from
     // an `arc` is a dozen chords in the world, and writing those back turns
     // one sentence into twelve - and flattens the flattening on the next save.
-    type WrittenTrace = (
-        Trace,
-        Option<crate::components::trace::TraceNeck>,
-        Option<crate::components::trace::Curve>,
-    );
     let trace_data: Vec<WrittenTrace> = {
         let ecs = world.ecs_mut();
         in_build_order::<(
@@ -324,17 +474,6 @@ fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
         .map(|(trace, neck, curve)| (trace.clone(), neck.copied(), curve.copied()))
         .collect()
     };
-    let trace_data: Vec<WrittenTrace> = trace_data
-        .into_iter()
-        .flat_map(|(trace, neck, curve)| {
-            let declared = neck
-                .or_else(|| world.net_constraints(trace.net_id?)?.neck)
-                .map(|neck| neck.width);
-            one_per_width(trace, declared)
-                .into_iter()
-                .map(move |part| (part, neck, curve))
-        })
-        .collect();
 
     // Collect all vias grouped by net name, except the ones a stitched pour
     // produced: those are what its `stitch` line means, and writing them back
@@ -359,6 +498,23 @@ fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
         .map(|(via, _)| *via)
         .collect()
     };
+
+    copper_written(world, trace_data, &via_data)
+}
+
+/// `trace` blocks for this copper, net by net.
+fn copper_written(world: &BoardWorld, trace_data: Vec<WrittenTrace>, via_data: &[Via]) -> String {
+    let trace_data: Vec<WrittenTrace> = trace_data
+        .into_iter()
+        .flat_map(|(trace, neck, curve)| {
+            let declared = neck
+                .or_else(|| world.net_constraints(trace.net_id?)?.neck)
+                .map(|neck| neck.width);
+            one_per_width(trace, declared)
+                .into_iter()
+                .map(move |part| (part, neck, curve))
+        })
+        .collect();
 
     if trace_data.is_empty() && via_data.is_empty() {
         return String::new();
@@ -402,7 +558,7 @@ fn traces_as_dsl_filtered(world: &mut BoardWorld, only_routed: bool) -> String {
         });
     }
 
-    for via in &via_data {
+    for via in via_data {
         let net_name = via
             .net_id
             .and_then(|net| world.net_name(net))

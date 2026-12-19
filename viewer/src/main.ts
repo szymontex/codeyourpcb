@@ -55,7 +55,7 @@ import { initProjectManager, showProjectManager, hideProjectManager, addRecentFi
 import { initSearchPanel, hideSearchPanel, toggleSearchPanel, isSearchPanelVisible, buildComponentSnippet } from './jlcpcb-panel';
 import { fetchComponentFootprint } from './jlcpcb';
 import { registerDynamicFootprint, register3DModel, hasDynamicFootprint, fetchedFootprints } from './wasm';
-import { mergeTracesIntoDsl, syncTracesToEditor } from './trace-persist';
+import { copperToSave, mergeTracesIntoDsl, replaceWhatDiffers, withTracesOf } from './trace-persist';
 import { isWorkerResponse, type WorkerRequest } from './worker-protocol';
 import { designKindOf, loadDesignInto, type Design, type DesignKind } from './design-load';
 import { reportLostTraces } from './trace-census';
@@ -463,10 +463,12 @@ async function init(): Promise<void> {
    */
   function syncEditorTraces(): void {
     if (!editorReady || !editorInstance) return;
-    const exportedTraces = engine.export_traces_as_dsl();
-    // Wrap suppressSync as ref object so syncTracesToEditor can toggle it
+    const model = editorInstance.getModel();
+    if (!model) return;
+    const { source, traces: exportedTraces } = copperToSave(engine, model.getValue());
+    // Wrap suppressSync as ref object so replaceWhatDiffers can toggle it
     const ref = { get value() { return suppressSync; }, set value(v: boolean) { suppressSync = v; } };
-    syncTracesToEditor(editorInstance, exportedTraces, ref);
+    replaceWhatDiffers(editorInstance, mergeTracesIntoDsl(source, exportedTraces), ref);
 
     // The first half of the round trip, counted. The owner has twice seen a
     // trace vanish when the next one was drawn, and the reason it has been
@@ -1869,9 +1871,7 @@ async function init(): Promise<void> {
         // a `(kicad_pcb ...)` file would store something neither reader can
         // open, under the name of a board the user still has.
         if (currentSource && loadedKind === 'cypcb') {
-          const exportedTraces = engine.export_traces_as_dsl();
-          const mergedSource = mergeTracesIntoDsl(currentSource, exportedTraces);
-          lastLoadedSource = mergedSource;
+          lastLoadedSource = withTracesOf(engine, currentSource);
         }
         // Never over the top of a good entry with nothing. This runs every
         // time the project manager opens, so one refresh with no source in
@@ -2486,8 +2486,7 @@ async function init(): Promise<void> {
     // so reopening the same project preserves routed traces
     const traceCount = engine.trace_count();
     if (lastLoadedSource && traceCount > 0 && loadedKind === 'cypcb') {
-      const exportedTraces = engine.export_traces_as_dsl();
-      lastLoadedSource = mergeTracesIntoDsl(lastLoadedSource, exportedTraces);
+      lastLoadedSource = withTracesOf(engine, lastLoadedSource);
       if (currentFilePath) {
         addRecentFile(currentFilePath, snapshot, buildRenderStateForThumbnail(), lastLoadedSource);
       }
@@ -3889,8 +3888,7 @@ async function init(): Promise<void> {
     }
 
     // Merge routed traces into the source before saving
-    const exportedTraces = engine.export_traces_as_dsl();
-    const contentToSave = mergeTracesIntoDsl(sourceContent, exportedTraces);
+    const contentToSave = withTracesOf(engine, sourceContent);
 
     try {
       const defaultName = currentFilePath || 'design.cypcb';
@@ -4318,8 +4316,7 @@ async function init(): Promise<void> {
       }
 
       // Merge routed traces into the source before responding
-      const exportedTraces = engine.export_traces_as_dsl();
-      const contentToSave = sourceContent ? mergeTracesIntoDsl(sourceContent, exportedTraces) : sourceContent;
+      const contentToSave = sourceContent ? withTracesOf(engine, sourceContent) : sourceContent;
 
       // Update in-memory source and clear unsaved flag
       if (contentToSave) {
