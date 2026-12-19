@@ -8,6 +8,7 @@
  * Debug surface: window.__undoStack exposes { canUndo, canRedo, depth, lastCommand }
  */
 
+import type { TraceSegmentInfo } from './types';
 import type { PcbEngine } from './wasm';
 
 // ---------------------------------------------------------------------------
@@ -114,6 +115,9 @@ export class UndoStack {
 // Trace commands
 // ---------------------------------------------------------------------------
 
+/** What the engine answers when there is no such trace. */
+const NO_TRACE = 0xFFFFFFFF;
+
 export interface AddTraceArgs {
   netName: string;
   layer: string;
@@ -166,13 +170,13 @@ export class AddTraceCommand implements BoardCommand {
 /**
  * Command: remove a trace from the board.
  *
- * On execute, removes the trace.
- * On undo, re-adds it with the original parameters.
+ * Undo puts back the trace that was taken, with its lock, its neck, its curve
+ * and the width of each segment, under the id it had. When the board has been
+ * loaded again since, that trace is gone and one is built from `args`.
  */
 export class RemoveTraceCommand implements BoardCommand {
   description: string;
-  /** Re-created trace ID after undo (may differ from original) */
-  private restoredId: number = 0xFFFFFFFF;
+  private ticket: number = NO_TRACE;
 
   constructor(
     private engine: PcbEngine,
@@ -184,23 +188,25 @@ export class RemoveTraceCommand implements BoardCommand {
   }
 
   execute(): void {
-    this.engine.remove_trace(this.traceId);
+    this.ticket = this.engine.take_trace(this.traceId);
     this.engine.run_drc_incremental();
     this.refreshSnapshot();
   }
 
   undo(): void {
-    this.restoredId = this.engine.add_trace(
-      this.args.netName,
-      this.args.layer,
-      this.args.width,
-      this.args.segments,
-    );
-    if (this.restoredId === 0xFFFFFFFF) {
+    let restored = this.engine.restore_trace(this.ticket);
+    if (restored === NO_TRACE) {
+      restored = this.engine.add_trace(
+        this.args.netName,
+        this.args.layer,
+        this.args.width,
+        this.args.segments,
+      );
+    }
+    if (restored === NO_TRACE) {
       console.warn(`[Undo] RemoveTraceCommand.undo: re-add failed for net=${this.args.netName}`);
     } else {
-      // Update trace ID so future execute() uses the new ID
-      this.traceId = this.restoredId;
+      this.traceId = restored;
     }
     this.engine.run_drc_incremental();
     this.refreshSnapshot();
@@ -296,52 +302,37 @@ export class ResizeBoardCommand implements BoardCommand {
 // ---------------------------------------------------------------------------
 
 /**
- * Command: edit a trace's geometry (drag segment or corner).
+ * Command: give a trace other segments (a drag, a split, a simplification).
  *
- * Implemented as remove-old + add-new. On undo, removes the new trace
- * and re-adds the old one.
+ * The trace stays the one it was: same id, net, layer, lock and neck. Undo
+ * puts back what it held before.
  */
 export class EditTraceCommand implements BoardCommand {
   description: string;
-  private newTraceId: number = 0xFFFFFFFF;
+  private ticket: number = NO_TRACE;
 
   constructor(
     private engine: PcbEngine,
-    private oldTraceId: number,
-    private oldArgs: AddTraceArgs,
-    private newArgs: AddTraceArgs,
+    private traceId: number,
+    netName: string,
+    private segments: TraceSegmentInfo[],
     private refreshSnapshot: () => void,
   ) {
-    this.description = `Edit trace: ${oldArgs.netName} (id=${oldTraceId})`;
+    this.description = `Edit trace: ${netName} (id=${traceId})`;
   }
 
   execute(): void {
-    this.engine.remove_trace(this.oldTraceId);
-    this.newTraceId = this.engine.add_trace(
-      this.newArgs.netName,
-      this.newArgs.layer,
-      this.newArgs.width,
-      this.newArgs.segments,
-    );
-    if (this.newTraceId === 0xFFFFFFFF) {
-      console.warn(`[Undo] EditTraceCommand: add_trace failed for net=${this.newArgs.netName}`);
+    this.ticket = this.engine.edit_trace(this.traceId, this.segments);
+    if (this.ticket === NO_TRACE) {
+      console.warn(`[Undo] EditTraceCommand: no trace with id ${this.traceId}`);
     }
     this.engine.run_drc_incremental();
     this.refreshSnapshot();
   }
 
   undo(): void {
-    if (this.newTraceId !== 0xFFFFFFFF) {
-      this.engine.remove_trace(this.newTraceId);
-    }
-    this.oldTraceId = this.engine.add_trace(
-      this.oldArgs.netName,
-      this.oldArgs.layer,
-      this.oldArgs.width,
-      this.oldArgs.segments,
-    );
-    if (this.oldTraceId === 0xFFFFFFFF) {
-      console.warn(`[Undo] EditTraceCommand.undo: re-add failed for net=${this.oldArgs.netName}`);
+    if (this.engine.restore_trace(this.ticket) === NO_TRACE) {
+      console.warn(`[Undo] EditTraceCommand.undo: trace ${this.traceId} is from a board no longer loaded`);
     }
     this.engine.run_drc_incremental();
     this.refreshSnapshot();

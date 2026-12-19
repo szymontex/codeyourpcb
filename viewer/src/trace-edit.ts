@@ -19,8 +19,18 @@ export interface TraceSegmentHit {
   traceId: number;
   trace: TraceInfo;
   segmentIndex: number;
-  nearCorner: boolean;
-  cornerIndex?: number;
+  /** The end of that segment under the pointer, when it is an end. */
+  corner?: SegmentEnd;
+}
+
+export type SegmentEnd = 'start' | 'end';
+
+/** What a drag makes of a trace. */
+export interface TraceEdit {
+  /** The whole trace afterwards. */
+  segments: TraceSegmentInfo[];
+  /** The stretch of it that moved. */
+  moved: TraceSegmentInfo[];
 }
 
 export function hitTestTraceSegment(
@@ -30,36 +40,135 @@ export function hitTestTraceSegment(
   let bestDist = Infinity;
   let bestHit: TraceSegmentHit | null = null;
   for (const trace of snapshot.traces) {
-    const verts = traceVertices(trace);
-    const cornerR = Math.max(Number(trace.width), toleranceNm);
-    for (let vi = 0; vi < verts.length; vi++) {
-      const d = Math.hypot(worldX - verts[vi].x, worldY - verts[vi].y);
-      if (d <= cornerR && d < bestDist) {
-        bestDist = d;
-        bestHit = { traceId: trace.id, trace, segmentIndex: Math.min(vi, trace.segments.length - 1), nearCorner: true, cornerIndex: vi };
+    trace.segments.forEach((seg, segmentIndex) => {
+      const width = Number(segmentWidth(trace, seg));
+      const cornerR = Math.max(width, toleranceNm);
+      const toStart = Math.hypot(worldX - Number(seg.start_x), worldY - Number(seg.start_y));
+      const toEnd = Math.hypot(worldX - Number(seg.end_x), worldY - Number(seg.end_y));
+      const toCorner = Math.min(toStart, toEnd);
+      if (toCorner <= cornerR) {
+        if (toCorner < bestDist) {
+          bestDist = toCorner;
+          bestHit = { traceId: trace.id, trace, segmentIndex, corner: toStart <= toEnd ? 'start' : 'end' };
+        }
+        return;
       }
-    }
-    for (let i = 0; i < trace.segments.length; i++) {
-      const seg = trace.segments[i];
-      const hw = Number(segmentWidth(trace, seg)) / 2;
       const d = pointToSegmentDistance(worldX, worldY, Number(seg.start_x), Number(seg.start_y), Number(seg.end_x), Number(seg.end_y));
-      if (d <= toleranceNm + hw && d < bestDist) {
-        const sd = Math.hypot(worldX - Number(seg.start_x), worldY - Number(seg.start_y));
-        const ed = Math.hypot(worldX - Number(seg.end_x), worldY - Number(seg.end_y));
-        if (Math.min(sd, ed) <= cornerR) continue;
+      if (d <= toleranceNm + width / 2 && d < bestDist) {
         bestDist = d;
-        bestHit = { traceId: trace.id, trace, segmentIndex: i, nearCorner: false };
+        bestHit = { traceId: trace.id, trace, segmentIndex };
       }
-    }
+    });
   }
   return bestHit;
 }
 
-export function traceVertices(trace: TraceInfo): Vec2[] {
-  if (!trace.segments.length) return [];
-  const pts: Vec2[] = [{ x: Number(trace.segments[0].start_x), y: Number(trace.segments[0].start_y) }];
-  for (const s of trace.segments) pts.push({ x: Number(s.end_x), y: Number(s.end_y) });
+// ---------------------------------------------------------------------------
+// Runs: a trace is every segment a net has on a layer, not one line
+// ---------------------------------------------------------------------------
+
+/**
+ * The stretches of a trace that are one line each, as [from, to) indices.
+ *
+ * A trace holds a whole net's copper on one layer, so its segments are a set
+ * of branches. A run goes on while a segment starts where the last one ended,
+ * at the same width, with nothing else joined at that point.
+ */
+export function runsOf(segments: TraceSegmentInfo[]): [number, number][] {
+  const joined = new Map<string, number>();
+  const at = (x: number, y: number) => `${Number(x)},${Number(y)}`;
+  for (const s of segments) {
+    for (const key of [at(s.start_x, s.start_y), at(s.end_x, s.end_y)]) {
+      joined.set(key, (joined.get(key) ?? 0) + 1);
+    }
+  }
+  const runs: [number, number][] = [];
+  segments.forEach((s, i) => {
+    const last = segments[i - 1];
+    const here = at(s.start_x, s.start_y);
+    const goesOn = last !== undefined
+      && at(last.end_x, last.end_y) === here
+      && last.width === s.width
+      && joined.get(here) === 2;
+    if (goesOn) runs[runs.length - 1][1] = i + 1;
+    else runs.push([i, i + 1]);
+  });
+  return runs;
+}
+
+/** The points of one run, which is a line: each segment starts where the last ended. */
+export function runVertices(run: TraceSegmentInfo[]): Vec2[] {
+  if (!run.length) return [];
+  const pts: Vec2[] = [{ x: Number(run[0].start_x), y: Number(run[0].start_y) }];
+  for (const s of run) pts.push({ x: Number(s.end_x), y: Number(s.end_y) });
   return pts;
+}
+
+/**
+ * Whether copper of this trace that met the run [from, to) no longer meets it
+ * once the run goes where `moved` goes. A branch left behind is an open net.
+ */
+export function leavesABranchBehind(
+  trace: TraceInfo, from: number, to: number, moved: TraceSegmentInfo[],
+): boolean {
+  const { segments } = trace;
+  const half = Number(segmentWidth(trace, segments[from])) / 2;
+  const meets = (line: TraceSegmentInfo[], x: number, y: number) => line.some((s) =>
+    pointToSegmentDistance(x, y, Number(s.start_x), Number(s.start_y), Number(s.end_x), Number(s.end_y)) <= half);
+  const run = segments.slice(from, to);
+  return [...segments.slice(0, from), ...segments.slice(to)]
+    .flatMap((s) => [[Number(s.start_x), Number(s.start_y)], [Number(s.end_x), Number(s.end_y)]])
+    .some(([x, y]) => meets(run, x, y) && !meets(moved, x, y));
+}
+
+/**
+ * Change the run `segIndex` is in, and nothing else. Null when the change is
+ * not possible or would leave a branch of the net behind.
+ */
+function editRun(
+  trace: TraceInfo, segIndex: number,
+  change: (run: TraceSegmentInfo[], index: number) => TraceSegmentInfo[] | null,
+): TraceEdit | null {
+  const { segments } = trace;
+  const range = runsOf(segments).find(([from, to]) => segIndex >= from && segIndex < to);
+  if (!range) return null;
+  const [from, to] = range;
+  const run = segments.slice(from, to);
+  const changed = change(run, segIndex - from);
+  if (!changed || changed.length === 0) return null;
+  const { width } = run[0];
+  const moved = width === undefined ? changed : changed.map((s) => ({ ...s, width }));
+
+  if (leavesABranchBehind(trace, from, to, moved)) return null;
+  return { segments: [...segments.slice(0, from), ...moved, ...segments.slice(to)], moved };
+}
+
+/** Drag a segment of a trace to run through `newPos`. */
+export function dragSegment(trace: TraceInfo, segIndex: number, newPos: Vec2): TraceEdit | null {
+  return editRun(trace, segIndex, (run, index) => dragRunSegment(run, index, newPos));
+}
+
+/** Drag one end of a segment, and whatever is joined there, to `newPos`. */
+export function dragCorner(
+  trace: TraceInfo, segIndex: number, end: SegmentEnd, newPos: Vec2,
+): TraceEdit | null {
+  return editRun(trace, segIndex, (run, index) =>
+    dragRunCorner(run, end === 'start' ? index : index + 1, newPos));
+}
+
+/** Split the segment at `at`, which is on it, so that a trace can join there. */
+export function splitAt(trace: TraceInfo, segIndex: number, at: Vec2): TraceSegmentInfo[] | null {
+  const seg = trace.segments[segIndex];
+  if (!seg) return null;
+  const x = Math.round(at.x), y = Math.round(at.y);
+  const near = (px: number, py: number) => Math.abs(x - Number(px)) < 100 && Math.abs(y - Number(py)) < 100;
+  if (near(seg.start_x, seg.start_y) || near(seg.end_x, seg.end_y)) return null;
+  return [
+    ...trace.segments.slice(0, segIndex),
+    { ...seg, end_x: x, end_y: y },
+    { ...seg, start_x: x, start_y: y },
+    ...trace.segments.slice(segIndex + 1),
+  ];
 }
 
 function v2s(pts: Vec2[]): TraceSegmentInfo[] {
@@ -89,14 +198,14 @@ function lli(p1: Vec2, d1: Vec2, p2: Vec2, d2: Vec2): Vec2 | null {
 // dragSegment45 — 1:1 port of KiCad LINE::dragSegment45
 // ---------------------------------------------------------------------------
 
-export function dragSegment(
+function dragRunSegment(
   segments: TraceSegmentInfo[],
   segIndex: number,
   newPos: Vec2,
 ): TraceSegmentInfo[] | null {
   if (!segments.length || segIndex < 0 || segIndex >= segments.length) return null;
 
-  const pts = traceVertices({ segments } as TraceInfo);
+  const pts = runVertices(segments);
   if (pts.length < 3) return null;
 
   // If dragged segment is first or last (one end is a pad with no adjacent segment),
@@ -104,11 +213,11 @@ export function dragSegment(
   // This gives KiCad behavior: skos shortens/lengthens without changing angle.
   if (segIndex === 0) {
     // First segment: drag corner at pts[1] (junction with next segment)
-    return dragCorner(segments, 1, newPos);
+    return dragRunCorner(segments, 1, newPos);
   }
   if (segIndex === segments.length - 1) {
     // Last segment: drag corner at pts[segIndex] (junction with prev segment)
-    return dragCorner(segments, segIndex, newPos);
+    return dragRunCorner(segments, segIndex, newPos);
   }
 
   // Middle segment: slide junctions along adjacent segment lines
@@ -172,9 +281,9 @@ function dragCornerInternal(pts: Vec2[], target: Vec2): TraceSegmentInfo[] | nul
   return v2s(buildInitialTrace(pts[0], target, Dir45.UNDEFINED, isDiagonal(dirFromSeg(pts[pts.length-2], pts[pts.length-1]))));
 }
 
-export function dragCorner(segments: TraceSegmentInfo[], cornerIndex: number, newPos: Vec2): TraceSegmentInfo[] | null {
+function dragRunCorner(segments: TraceSegmentInfo[], cornerIndex: number, newPos: Vec2): TraceSegmentInfo[] | null {
   if (!segments.length) return null;
-  const pts = traceVertices({ segments } as TraceInfo);
+  const pts = runVertices(segments);
   if (cornerIndex < 0 || cornerIndex >= pts.length) return null;
   if (cornerIndex === 0) return dragCornerInternal(pts, newPos);
   if (cornerIndex === pts.length - 1) {

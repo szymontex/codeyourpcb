@@ -226,6 +226,25 @@ export interface PcbEngine {
   remove_trace(trace_id: number): boolean;
 
   /**
+   * Take a trace off the board so that it can be put back.
+   * @returns a ticket for `restore_trace`, or 0xFFFFFFFF when there is no such trace
+   */
+  take_trace(trace_id: number): number;
+
+  /**
+   * Give a trace other segments, each at its own width, and leave its id, net,
+   * layer, lock and neck alone.
+   * @returns a ticket for `restore_trace`, or 0xFFFFFFFF when there is no such trace
+   */
+  edit_trace(trace_id: number, segments: TraceSegmentInfo[]): number;
+
+  /**
+   * Put a trace back as it stood when the ticket was given.
+   * @returns its id, or 0xFFFFFFFF when the board has been loaded again since
+   */
+  restore_trace(ticket: number): number;
+
+  /**
    * Find a trace entity at a given point with tolerance.
    * @param x_nm X coordinate in nanometers
    * @param y_nm Y coordinate in nanometers
@@ -354,6 +373,9 @@ export interface WasmPcbEngine {
   add_trace(net_name: string, layer_str: string, width_nm: bigint, segments_flat: BigInt64Array): number;
   add_trace_json(net_name: string, layer_str: string, width_nm: bigint, segments_json: string): number;
   remove_trace(trace_id: number): boolean;
+  take_trace(trace_id: number): number;
+  edit_trace(trace_id: number, segments_json: string): number;
+  restore_trace(ticket: number): number;
   get_trace_at_point(x_nm: bigint, y_nm: bigint, tolerance_nm: bigint): number;
   run_drc_incremental(): number;
   trace_count(): number;
@@ -618,6 +640,23 @@ export class WasmPcbEngineAdapter implements PcbEngine {
     return removed;
   }
 
+  take_trace(trace_id: number): number {
+    this.cachedSnapshot = null;
+    return this.wasmEngine.take_trace(trace_id);
+  }
+
+  edit_trace(trace_id: number, segments: TraceSegmentInfo[]): number {
+    this.cachedSnapshot = null;
+    const numbers = segments.flatMap((s) =>
+      [s.start_x, s.start_y, s.end_x, s.end_y, s.width ?? 0].map((n) => Math.round(Number(n))));
+    return this.wasmEngine.edit_trace(trace_id, JSON.stringify(numbers));
+  }
+
+  restore_trace(ticket: number): number {
+    this.cachedSnapshot = null;
+    return this.wasmEngine.restore_trace(ticket);
+  }
+
   get_trace_at_point(x_nm: number, y_nm: number, tolerance_nm: number): number {
     return this.wasmEngine.get_trace_at_point(BigInt(x_nm), BigInt(y_nm), BigInt(tolerance_nm));
   }
@@ -847,6 +886,39 @@ export class MockPcbEngine implements PcbEngine {
     this.snapshot.traces.splice(idx, 1);
     console.log(`[MockEngine] remove_trace: id=${trace_id}`);
     return true;
+  }
+
+  take_trace(trace_id: number): number {
+    const ticket = this.remember(trace_id);
+    if (ticket !== 0xFFFFFFFF) this.remove_trace(trace_id);
+    return ticket;
+  }
+
+  edit_trace(trace_id: number, segments: TraceSegmentInfo[]): number {
+    const ticket = this.remember(trace_id);
+    const trace = this.snapshot.traces.find(t => t.id === trace_id);
+    if (trace) {
+      trace.segments = segments.map(s => ({ ...s }));
+      delete trace.curve;
+    }
+    return ticket;
+  }
+
+  restore_trace(ticket: number): number {
+    const was = this.remembered[ticket];
+    if (!was) return 0xFFFFFFFF;
+    const idx = this.snapshot.traces.findIndex(t => t.id === was.id);
+    if (idx === -1) this.snapshot.traces.push(structuredClone(was));
+    else this.snapshot.traces[idx] = structuredClone(was);
+    return was.id;
+  }
+
+  private remembered: BoardSnapshot['traces'] = [];
+
+  private remember(trace_id: number): number {
+    const trace = this.snapshot.traces.find(t => t.id === trace_id);
+    if (!trace) return 0xFFFFFFFF;
+    return this.remembered.push(structuredClone(trace)) - 1;
   }
 
   get_trace_at_point(x_nm: number, y_nm: number, tolerance_nm: number): number {

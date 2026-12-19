@@ -6,7 +6,7 @@
 import './theme/colors.css';
 import { themeManager } from './theme/theme-manager';
 import { loadWasm, isWasmLoaded, type PcbEngine } from './wasm';
-import type { AcceptedInfo, BoardSnapshot, ViolationInfo } from './types';
+import type { AcceptedInfo, BoardSnapshot, TraceSegmentInfo, ViolationInfo } from './types';
 import type { SourceDiagnostic } from './editor/lsp-bridge';
 import { createViewport, fitBoard, screenToWorld } from './viewport';
 import { render, type RenderState } from './renderer';
@@ -2287,14 +2287,8 @@ async function init(): Promise<void> {
       console.log('[Net] Cleared (route end)');
       dirty = true;
     },
-    onTraceEdit: (oldTraceId: number, netName: string, layer: string, width: number, oldSegments: number[], newSegments: number[]) => {
-      const cmd = new EditTraceCommand(
-        engine,
-        oldTraceId,
-        { netName, layer, width, segments: oldSegments },
-        { netName, layer, width, segments: newSegments },
-        refreshSnapshot,
-      );
+    onTraceEdit: (traceId: number, netName: string, segments: TraceSegmentInfo[]) => {
+      const cmd = new EditTraceCommand(engine, traceId, netName, segments, refreshSnapshot);
       undoStack.push(cmd);
       dirty = true;
       markTracesUnsaved();
@@ -2321,19 +2315,11 @@ async function init(): Promise<void> {
       if (!trace || !trace.segments.length) return;
 
       const { optimizeTrace } = await import('./trace-optimize');
-      const optimized = optimizeTrace(trace.segments, snapshot, trace.net_name || '', 150_000, Number(trace.width), padNetMap);
+      const optimized = optimizeTrace(trace, snapshot, 150_000, padNetMap);
 
       if (optimized.length < trace.segments.length) {
         // Segments were reduced
-        const oldFlat: number[] = [];
-        for (const s of trace.segments) oldFlat.push(Math.round(Number(s.start_x)), Math.round(Number(s.start_y)), Math.round(Number(s.end_x)), Math.round(Number(s.end_y)));
-        const newFlat: number[] = [];
-        for (const s of optimized) newFlat.push(Math.round(s.start_x), Math.round(s.start_y), Math.round(s.end_x), Math.round(s.end_y));
-
-        const cmd = new EditTraceCommand(engine, traceId,
-          { netName: trace.net_name || '', layer: trace.layer || 'Top', width: Number(trace.width), segments: oldFlat },
-          { netName: trace.net_name || '', layer: trace.layer || 'Top', width: Number(trace.width), segments: newFlat },
-          refreshSnapshot);
+        const cmd = new EditTraceCommand(engine, traceId, trace.net_name || '', optimized, refreshSnapshot);
         undoStack.push(cmd);
         markTracesUnsaved();
         syncEditorTraces();

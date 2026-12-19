@@ -11,6 +11,7 @@ export const pcbengine_auto_route_with_params: (a: number, b: number, c: number,
 export const pcbengine_design_as_dsl: (a: number, b: number) => void;
 export const pcbengine_design_not_written: (a: number, b: number) => void;
 export const pcbengine_drc_table: (a: number, b: number) => void;
+export const pcbengine_edit_trace: (a: number, b: number, c: number, d: number) => number;
 export const pcbengine_export_traces_as_dsl: (a: number, b: number) => void;
 export const pcbengine_get_diagnostics_json: (a: number, b: number) => void;
 export const pcbengine_get_min_clearance_nm: (a: number) => bigint;
@@ -30,9 +31,11 @@ export const pcbengine_query_point: (a: number, b: number, c: bigint, d: bigint)
 export const pcbengine_register_3d_model: (a: number, b: number, c: number, d: number, e: number) => void;
 export const pcbengine_register_footprint: (a: number, b: number, c: number, d: number, e: number, f: number) => void;
 export const pcbengine_remove_trace: (a: number, b: number) => number;
+export const pcbengine_restore_trace: (a: number, b: number) => number;
 export const pcbengine_rotate_component: (a: number, b: number, c: number, d: number) => number;
 export const pcbengine_run_drc_incremental: (a: number) => number;
 export const pcbengine_set_board_size: (a: number, b: bigint, c: bigint) => number;
+export const pcbengine_take_trace: (a: number, b: number) => number;
 export const pcbengine_trace_count: (a: number) => number;
 export const pcbengine_trace_width_notes_for_current_ma: (a: number, b: number, c: number) => void;
 export const __wbindgen_export: (a: number, b: number) => number;
