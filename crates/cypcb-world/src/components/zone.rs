@@ -4,7 +4,7 @@
 //! - Keepouts prevent copper from being placed in the region
 //! - Copper pours fill the region with copper connected to a net
 
-use crate::components::NetId;
+use crate::components::{NetId, Rotation};
 use bevy_ecs::prelude::*;
 use cypcb_core::Rect;
 
@@ -226,6 +226,27 @@ pub enum SpokesRun {
     /// from a round one, which is where KiCad lays them. In a pin header the
     /// ways between the pads are the slanted ones.
     ByThePad,
+}
+
+impl SpokesRun {
+    /// How a pour that joins its pads by `joins` joins one that states
+    /// `stated` itself. Only a pour filled by the figures of its file asks it.
+    pub fn joined_by(self, stated: Option<PourJoins>, joins: PourJoins) -> PourJoins {
+        match self {
+            SpokesRun::ByThePad => stated.unwrap_or(joins),
+            SpokesRun::ByTheBoard => joins,
+        }
+    }
+
+    /// The way the first spoke of a pad turned by `turn` runs. The others
+    /// follow it a quarter of a turn apart.
+    pub fn first_spoke(self, turn: Rotation, round: bool) -> Rotation {
+        const EIGHTH: i32 = 45_000;
+        match self {
+            SpokesRun::ByThePad => Rotation(turn.0 + if round { EIGHTH } else { 0 }),
+            SpokesRun::ByTheBoard => Rotation(0),
+        }
+    }
 }
 
 /// How the pads of one part say a pour is to join them, by their place in the

@@ -14,7 +14,7 @@ use cypcb_drc::rules::NetPad;
 use cypcb_rules::constraints::DesignConstraints;
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::components::trace::Via;
-use cypcb_world::components::{PourFill, PourJoins, SpokesRun, Zone, ZoneOutline};
+use cypcb_world::components::{place_pad, PourFill, PourJoins, SpokesRun, Zone, ZoneOutline};
 use cypcb_world::{BoardWorld, NetId};
 
 use super::{Canvas, Cells, Net};
@@ -235,10 +235,10 @@ impl Poured {
     /// ground where the pour keeps one.
     fn joints(&mut self, cells: &Cells, plan: &Plan, pad: &NetPad, layer: usize) -> Vec<Vec<u32>> {
         let plane = cells.plane();
-        let drilled = pad.mask.count_ones() > 1;
-        let solid = match plan.fill.joins {
+        let joins = plan.fill.spokes.joined_by(pad.stated, plan.fill.joins);
+        let solid = match joins {
             PourJoins::Solid => true,
-            PourJoins::SpokesToDrilled => !drilled,
+            PourJoins::SpokesToDrilled => !pad.drilled,
             PourJoins::Spokes | PourJoins::Nothing => false,
         };
         let apart = |cell: usize| {
@@ -266,7 +266,7 @@ impl Poured {
                 }
             }
         }
-        if solid || plan.fill.joins == PourJoins::Nothing {
+        if solid || joins == PourJoins::Nothing {
             return found;
         }
         // A spoke leaves each side of the pad and ends where the pour begins.
@@ -274,10 +274,17 @@ impl Poured {
             (pad.centre.x.0 + cells.step / 2) / cells.step,
             (pad.centre.y.0 + cells.step / 2) / cells.step,
         ];
-        for (dx, dy) in [(1, 0), (0, 1), (-1, 0), (0, -1)] {
+        // One cell further along the longer of its two ways at each step.
+        let turn = plan.fill.spokes.first_spoke(pad.turn, pad.round);
+        let way = place_pad(Point::ORIGIN, Point::new(Nm::from_mm(1.0), Nm(0)), turn);
+        let (x, y) = (way.x.0 as f64, way.y.0 as f64);
+        let longer = x.abs().max(y.abs());
+        let (right, up) = (x / longer, y / longer);
+        for (dx, dy) in [(right, up), (-up, right), (-right, -up), (up, -right)] {
             let mut nodes = Vec::new();
             for steps in 0.. {
-                let (x, y) = (middle[0] + dx * steps, middle[1] + dy * steps);
+                let along = |way: f64| (way * f64::from(steps)).round() as i64;
+                let (x, y) = (middle[0] + along(dx), middle[1] + along(dy));
                 if x < 0 || y < 0 || x >= i64::from(cells.width) || y >= i64::from(cells.height) {
                     break;
                 }

@@ -21,7 +21,7 @@ use crate::components::zone::{
     Hatch, PadsJoinedBy, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
 };
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
-use crate::footprint::FootprintLibrary;
+use crate::footprint::{FootprintLibrary, PadDef};
 use crate::world::BoardWorld;
 
 /// The copper one pour becomes, as the rectangles that get made.
@@ -836,6 +836,11 @@ impl Land {
         }
     }
 
+    /// Whether it is the same from every side.
+    fn is_round(&self) -> bool {
+        self.corners.len() == 1
+    }
+
     fn grown(&self, gap: Nm) -> Vec<Point> {
         cypcb_core::pour_shape::cut_round(&self.corners, Nm(self.radius.0 + gap.0))
     }
@@ -846,6 +851,11 @@ impl Land {
             self.radius,
         )
     }
+}
+
+/// Whether a pad is the same from every side, which is what its spokes run by.
+pub fn pad_is_round(pad: &PadDef) -> bool {
+    Land::of_pad(pad.size, pad.shape, Point::ORIGIN, Rotation(0)).is_round()
 }
 
 /// A segment of a track between its round ends: a gap round it is at its sides
@@ -916,19 +926,15 @@ impl OwnPad {
     /// What it states itself, in a pour filled by the figures of its file, and
     /// otherwise what the pour does with every pad.
     fn joined_by(&self, (joins, run): PadJoins) -> PourJoins {
-        match run {
-            SpokesRun::ByThePad => self.stated.unwrap_or(joins),
-            SpokesRun::ByTheBoard => joins,
-        }
+        run.joined_by(self.stated, joins)
     }
 
     /// Its spokes where they do not stand square to the board, and `None` where
     /// they do.
     fn slanted_spokes(&self, run: SpokesRun, options: &PourOptions) -> Option<Vec<Vec<Point>>> {
         const QUARTER: i32 = 90_000;
-        let round = self.copper.corners.len() == 1;
-        let turn = Rotation(self.turn.0 + if round { QUARTER / 2 } else { 0 });
-        if run == SpokesRun::ByTheBoard || turn.0.rem_euclid(QUARTER) == 0 {
+        let turn = run.first_spoke(self.turn, self.copper.is_round());
+        if turn.0.rem_euclid(QUARTER) == 0 {
             return None;
         }
         let (half_w, half_h) = (self.size.0 .0 / 2, self.size.1 .0 / 2);
@@ -1089,7 +1095,7 @@ mod tests {
     use crate::components::zone::{Zone, ZoneKind};
     use crate::components::PinConnection;
     use crate::components::{FootprintRef, Layer, NetId, PadShape, Position, Rotation};
-    use crate::footprint::{Footprint, PadDef};
+    use crate::footprint::Footprint;
     use crate::{NetConnections, RefDes, Value};
 
     fn board_with_one_pad(pad_net: u32) -> (BoardWorld, FootprintLibrary) {
