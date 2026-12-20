@@ -55,9 +55,10 @@ track at least its own class away from every pad
 A pour joins the pads its copper reaches, and not every pad inside its outline.
 `Keeps Clear` keeps the copper of each pour on its grid (`legal/poured.rs`): a
 cell is copper when a disc of the pour's least width keeps the pour's clearance
-there. A pad is joined where a spoke from one of its sides ends in that copper,
-or by the copper itself where the pour joins pads solid, and a via of the file
-joins the pours it stands in. What is in pieces after that is an open connection,
+there. A pad is joined where one of its spokes ends in that copper, or by the
+copper itself where the pour joins pads solid, and a via of the file joins the
+pours it stands in. The spokes of a KiCad pad run along its sides, or at 45
+degrees from a round one, and its own `(zone_connect)` goes before its zone. What is in pieces after that is an open connection,
 and a way to it may end anywhere in the copper of the pour.
 
 The tracks laid take their part of the pours, so they are filled again when the
