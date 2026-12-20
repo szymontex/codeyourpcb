@@ -67,6 +67,16 @@ pub trait RoutingRuleSet {
     /// Advanced designs may have per-net overrides.
     fn constraints_for_net(&self, net_id: u32) -> &DesignConstraints;
 
+    /// The constraints of the board itself, which copper on no net, the edge,
+    /// the holes and the grid are held to.
+    ///
+    /// Asked as a net no design has. Net 0 is the first net of a design and may
+    /// have a class of its own: on `esp32_starter`, whose first net is 0.5mm
+    /// wide, a router that took net 0 for the board left 6 connections open.
+    fn board_constraints(&self) -> &DesignConstraints {
+        self.constraints_for_net(u32::MAX)
+    }
+
     /// Cost of placing a via transitioning between two layers.
     ///
     /// Higher values discourage the router from adding vias. Typical range:

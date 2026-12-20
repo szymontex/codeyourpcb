@@ -211,9 +211,8 @@ impl PathFinderStrategy {
         }
 
         // Smooth traces and optimize vias
-        let min_clearance = rules.constraints_for_net(0).min_clearance;
-        let edge_guard =
-            EdgeGuard::of_board(world, rules.constraints_for_net(0).min_edge_clearance);
+        let min_clearance = rules.board_constraints().min_clearance;
+        let edge_guard = EdgeGuard::of_board(world, rules.board_constraints().min_edge_clearance);
         let pre_smooth_segments = all_segments.len();
         let pre_smooth_vias = all_vias.len();
 
@@ -269,11 +268,11 @@ impl PathFinderStrategy {
         });
         all_segments = smoothed_segments;
 
-        let hole_to_hole = rules.constraints_for_net(0).min_hole_to_hole;
+        let hole_to_hole = rules.board_constraints().min_hole_to_hole;
         let obstacles = BoardObstacles::from_board_with_edge(
             world,
             library,
-            rules.constraints_for_net(0).min_edge_clearance,
+            rules.board_constraints().min_edge_clearance,
         );
         let (optimized_segments, optimized_vias) = optimize_vias(
             all_segments,
@@ -592,7 +591,7 @@ fn mark_near_holes(
     rules: &dyn RoutingRuleSet,
     penalty: f64,
 ) {
-    let constraints = rules.constraints_for_net(0);
+    let constraints = rules.board_constraints();
     let via_radius = constraints.min_via_drill.raw() / 2;
     let spacing = constraints.min_hole_to_hole.raw();
     congestion_map.set_near_hole_penalty(penalty, 2 * via_radius + spacing, grid.resolution());
@@ -1148,7 +1147,7 @@ pub fn pathfinder_loop(
             order,
             &trace_cells,
             &routed_paths,
-            rules.constraints_for_net(0).min_trace_width.raw() / 2,
+            rules.board_constraints().min_trace_width.raw() / 2,
         );
         if found.is_empty() {
             break 'passes;
@@ -1321,7 +1320,7 @@ pub fn pathfinder_loop(
             order,
             &trace_cells,
             &routed_paths,
-            rules.constraints_for_net(0).min_trace_width.raw() / 2,
+            rules.board_constraints().min_trace_width.raw() / 2,
         )
         .len()
     } else {
@@ -2612,7 +2611,7 @@ mod tests {
         // via laid first and the track routed round it, and the track laid
         // first and the via kept off it.
         let rules = TestRules::new();
-        let constraints = rules.constraints_for_net(0).clone();
+        let constraints = rules.board_constraints().clone();
         let resolution = 100_000;
         // A track this close to the centre of the hole is copper in the hole.
         let reach = constraints.min_via_drill.raw() / 2 + constraints.min_trace_width.raw() / 2;
