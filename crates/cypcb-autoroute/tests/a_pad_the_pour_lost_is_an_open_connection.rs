@@ -155,6 +155,78 @@ fn a_pour_that_joins_no_pads_leaves_them_to_the_tracks() {
     assert!(reaches(4.0) && reaches(16.0), "{:?}", routed.routes);
 }
 
+/// A short track of SIG 1.1 mm from the second pad, in the way of a spoke that
+/// runs at `degrees` as KiCad counts them, and one at each quarter of a turn
+/// from it.
+fn in_the_way_at(degrees: f64) -> [[f64; 4]; 4] {
+    [0.0, 90.0, 180.0, 270.0].map(|quarter| {
+        let (sin, cos) = (degrees + quarter).to_radians().sin_cos();
+        let (x, y) = (16.0 + 1.1 * cos, 5.0 - 1.1 * sin);
+        [
+            x - 0.01 * sin,
+            y - 0.01 * cos,
+            x + 0.01 * sin,
+            y + 0.01 * cos,
+        ]
+    })
+}
+
+/// Whether the pour alone joins the two pads when each is `pad`.
+fn held(pour: &str, pad: &str, walls: &[[f64; 4]]) -> bool {
+    const SQUARE: &str = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")";
+    let source = board(pour, walls);
+    assert_eq!(source.matches(SQUARE).count(), 2);
+    let routed = route(&source.replace(SQUARE, pad));
+    assert_eq!(routed.status, RoutingStatus::Complete, "{pad}");
+    routed.routes.is_empty()
+}
+
+/// KiCad lays the spokes of a pad along its sides, and those of a round one at
+/// 45 degrees.
+#[test]
+fn a_spoke_runs_the_way_the_pad_is_turned() {
+    let square = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\")";
+    let eighth = "(pad \"1\" smd rect (at 0 0 45) (size 1 1) (layers \"F.Cu\")";
+    let third = "(pad \"1\" smd rect (at 0 0 30) (size 1 1) (layers \"F.Cu\")";
+    let round = "(pad \"1\" smd circle (at 0 0) (size 1 1) (layers \"F.Cu\")";
+    for (pad, spokes_at, clear_at) in [
+        (square, 0.0, 45.0),
+        (eighth, 45.0, 0.0),
+        (third, 30.0, -30.0),
+        (round, 45.0, 0.0),
+    ] {
+        assert!(!held(SPOKES, pad, &in_the_way_at(spokes_at)), "{pad}");
+        assert!(held(SPOKES, pad, &in_the_way_at(clear_at)), "{pad}");
+    }
+}
+
+/// `(zone_connect ...)` of a pad goes before `(connect_pads ...)` of the zone.
+#[test]
+fn a_pad_is_joined_the_way_it_states() {
+    let smd = "(pad \"1\" smd rect (at 0 0) (size 1 1) (layers \"F.Cu\") (zone_connect N)";
+    let hole = "(pad \"1\" thru_hole rect (at 0 0) (size 1 1) (drill 0.5) (layers \"F.Cu\") \
+                (zone_connect N)";
+    let zone = |word: &str| format!("(connect_pads {word} (clearance 0.2)) (min_thickness 0.2)");
+    // The spokes of a square pad end in these, and solid copper does not.
+    let walls = in_the_way_at(0.0);
+    for (word, pad, states, joined) in [
+        ("yes", smd, "0", false),
+        ("yes", smd, "1", false),
+        ("no", smd, "2", true),
+        ("", smd, "2", true),
+        ("no", smd, "3", true),
+        ("yes", hole, "3", false),
+    ] {
+        let pad = pad.replace('N', states);
+        assert_eq!(held(&zone(word), &pad, &walls), joined, "{word} {pad}");
+    }
+    assert!(held(
+        &zone("yes"),
+        &smd.replace("(zone_connect N)", ""),
+        &walls
+    ));
+}
+
 /// A ring of another net round the second pad, too near it for a via.
 fn ringed() -> String {
     let (left, right, top, bottom) = (15.2, 16.8, 4.2, 5.8);

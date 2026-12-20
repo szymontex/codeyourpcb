@@ -10,8 +10,9 @@
 
 use cypcb_core::{Nm, Point};
 use cypcb_world::components::trace::{Trace, Via};
-use cypcb_world::components::zone::{Zone, ZoneKind, ZoneOutline};
+use cypcb_world::components::zone::{PadsJoinedBy, PourJoins, Zone, ZoneKind, ZoneOutline};
 use cypcb_world::components::{FootprintRef, NetConnections, NetId, Position, RefDes, Rotation};
+use cypcb_world::copper::pad_is_round;
 use cypcb_world::footprint::{FootprintLibrary, PadDef};
 use cypcb_world::in_build_order;
 use cypcb_world::BoardWorld;
@@ -132,6 +133,14 @@ pub struct NetPad {
     pub mask: u32,
     /// Where the pad's centre sits on the board.
     pub centre: Point,
+    /// Whether a hole goes through it.
+    pub drilled: bool,
+    /// The way it is turned on the board.
+    pub turn: Rotation,
+    /// Whether it is the same from every side.
+    pub round: bool,
+    /// How the pad itself says a pour joins it.
+    pub stated: Option<PourJoins>,
     copper: Copper,
 }
 
@@ -177,13 +186,18 @@ fn pads_where(
 ) -> Vec<NetPad> {
     let ecs = world.ecs_mut();
     let mut pads = Vec::new();
-    for (footprint_ref, nets, position, rotation) in
-        in_build_order::<(&FootprintRef, &NetConnections, &Position, &Rotation)>(ecs)
+    for (footprint_ref, nets, position, rotation, joined) in in_build_order::<(
+        &FootprintRef,
+        &NetConnections,
+        &Position,
+        &Rotation,
+        Option<&PadsJoinedBy>,
+    )>(ecs)
     {
         let Some(footprint) = library.get(footprint_ref.as_str()) else {
             continue;
         };
-        for pad in &footprint.pads {
+        for (index, pad) in footprint.pads.iter().enumerate() {
             let Some(net) = as_net(nets.pin_net(&pad.number)) else {
                 continue;
             };
@@ -192,6 +206,10 @@ fn pads_where(
                 net,
                 mask: if mask == 0 { u32::MAX } else { mask },
                 centre: pad_centre(pad, position, rotation),
+                drilled: pad.drill.is_some(),
+                turn: Rotation(rotation.0 + pad.rotation.0),
+                round: pad_is_round(pad),
+                stated: joined.and_then(|by| by.0.get(index).copied().flatten()),
                 copper: pad_copper(pad, position.0, rotation.to_degrees()),
             });
         }
