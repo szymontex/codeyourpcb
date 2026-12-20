@@ -117,10 +117,10 @@ fn gap_cut(corners: &[(f64, f64)]) -> bool {
         .any(|(x, y)| (x - 3.2).abs() < 0.005 && (4.0..6.0).contains(y))
 }
 
-/// `board` with `words` beside the zone's outline, for what it does with an
-/// island.
+/// `board` with `words` in the zone's `(fill ...)`, where KiCad writes what a
+/// zone does with an island.
 fn with_islands(source: String, words: &str) -> String {
-    let at = "(hatch edge 0.5)";
+    let at = "(thermal_bridge_width 0.3)";
     assert_eq!(source.matches(at).count(), 1);
     source.replace(at, &format!("{at} {words}"))
 }
@@ -130,8 +130,8 @@ fn with_islands(source: String, words: &str) -> String {
 fn poured(clearance: f64, words: &str) -> String {
     let source = board("", clearance);
     match words.split_once(VIA) {
-        Some((zone, _)) => {
-            with_islands(source, zone).replace("  (zone", &format!("  {VIA}\n  (zone"))
+        Some((fill, _)) => {
+            with_islands(source, fill).replace("  (zone", &format!("  {VIA}\n  (zone"))
         }
         None => with_islands(source, words),
     }
@@ -154,6 +154,28 @@ fn exported(name: &str, source: &str, handoff: bool) -> Vec<(f64, f64)> {
     let text = std::fs::read_to_string(&made)
         .unwrap_or_else(|e| panic!("{} is readable: {e}\n{said}", made.display()));
     corners(&text)
+}
+
+/// A zone that stops at x = 15.2 leaves an island of about 5 mm2 right of the
+/// tracks at 0.5 mm. KiCad takes it out after `2` with no area stated, which
+/// is 10 mm2, and keeps it below an area of 1 mm2.
+#[test]
+fn a_zone_that_states_no_least_area_takes_ten_square_millimetres() {
+    let narrow = |words: &str| {
+        let source = poured(0.5, words);
+        let at = "(xy 20 0) (xy 20 10)";
+        assert_eq!(source.matches(at).count(), 1);
+        source.replace(at, "(xy 15.2 0) (xy 15.2 10)")
+    };
+    for (words, kept) in [
+        ("(island_removal_mode 1)", true),
+        ("(island_removal_mode 2)", false),
+        ("(island_removal_mode 2) (island_area_min 1)", true),
+    ] {
+        let found = exported("cypcb-pour-least-area", &narrow(words), false);
+        let right = found.iter().any(|(x, _)| *x > 14.5);
+        assert_eq!(right, kept, "{words}");
+    }
 }
 
 #[test]
