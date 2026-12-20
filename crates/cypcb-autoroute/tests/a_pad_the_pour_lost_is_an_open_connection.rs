@@ -198,6 +198,14 @@ fn a_spoke_runs_the_way_the_pad_is_turned() {
         assert!(!held(SPOKES, pad, &in_the_way_at(spokes_at)), "{pad}");
         assert!(held(SPOKES, pad, &in_the_way_at(clear_at)), "{pad}");
     }
+    // The part is turned and its pad with it, which the file writes on both.
+    for (spokes_at, joined) in [(30.0, false), (-30.0, true)] {
+        let source = board(SPOKES, &in_the_way_at(spokes_at))
+            .replace(square, third)
+            .replace(" 5) (property", " 5 30) (property");
+        assert_eq!(source.matches(" 5 30) (property").count(), 2);
+        assert_eq!(route(&source).routes.is_empty(), joined, "{spokes_at}");
+    }
 }
 
 /// `(zone_connect ...)` of a pad goes before `(connect_pads ...)` of the zone.
@@ -207,6 +215,7 @@ fn a_pad_is_joined_the_way_it_states() {
     let hole = "(pad \"1\" thru_hole rect (at 0 0) (size 1 1) (drill 0.5) (layers \"F.Cu\") \
                 (zone_connect N)";
     let zone = |word: &str| format!("(connect_pads {word} (clearance 0.2)) (min_thickness 0.2)");
+    let both = smd.replace("\"F.Cu\"", "\"F.Cu\" \"B.Cu\"");
     // The spokes of a square pad end in these, and solid copper does not.
     let walls = in_the_way_at(0.0);
     for (word, pad, states, joined) in [
@@ -216,6 +225,7 @@ fn a_pad_is_joined_the_way_it_states() {
         ("", smd, "2", true),
         ("no", smd, "3", true),
         ("yes", hole, "3", false),
+        ("", both.as_str(), "3", true),
     ] {
         let pad = pad.replace('N', states);
         assert_eq!(held(&zone(word), &pad, &walls), joined, "{word} {pad}");
@@ -225,6 +235,11 @@ fn a_pad_is_joined_the_way_it_states() {
         &smd.replace("(zone_connect N)", ""),
         &walls
     ));
+    // With nothing in the way spokes join a pad, and no copper at all does not.
+    for (word, states, joined) in [("no", "1", true), ("", "0", false)] {
+        let pad = smd.replace('N', states);
+        assert_eq!(held(&zone(word), &pad, &[]), joined, "{word} {pad}");
+    }
 }
 
 /// A ring of another net round the second pad, too near it for a via.
