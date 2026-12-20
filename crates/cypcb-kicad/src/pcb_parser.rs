@@ -30,8 +30,8 @@ use cypcb_core::{Nm, Point, Rect};
 use crate::frame;
 use cypcb_router::types::{RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
 use cypcb_world::components::zone::{
-    KeepoutKind, KeepoutKinds, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun, Zone,
-    ZoneOutline,
+    Islands, KeepoutKind, KeepoutKinds, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun,
+    Zone, ZoneOutline,
 };
 use cypcb_world::components::{
     ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
@@ -2334,7 +2334,30 @@ fn pour_fill(elem: &Sexp) -> Option<PourFill> {
             .max(length(list, "min_thickness")?),
         joins,
         spokes: SpokesRun::ByThePad,
+        islands: islands_of(list),
     })
+}
+
+/// What a zone does with an island, by `(island_removal_mode N)`: 0 or none
+/// takes it out, 1 keeps it, 2 takes it out below `(island_area_min A)` square
+/// millimetres, which is 10 where the zone says nothing.
+fn islands_of(zone: &[Sexp]) -> Islands {
+    let value = |name: &str| -> Option<String> {
+        let node = zone
+            .iter()
+            .find(|child| list_name(child).as_deref() == Some(name))?;
+        get_string(node.list().ok()?.get(1)?)
+    };
+    match value("island_removal_mode").as_deref() {
+        Some("1") => Islands::Kept,
+        Some("2") => {
+            let mm2: f64 = value("island_area_min")
+                .and_then(|area| area.parse().ok())
+                .unwrap_or(10.0);
+            Islands::RemovedBelow((mm2 * 1e6).round().max(0.0) as u64)
+        }
+        _ => Islands::Removed,
+    }
 }
 
 /// A zone whose outline is not a rectangle.

@@ -70,6 +70,7 @@ fn fill_of(world: &BoardWorld, pour: cypcb_world::Entity, house: &DesignConstrai
             spoke_width: house.thermal_relief_spoke_width,
             joins: PourJoins::Spokes,
             spokes: SpokesRun::ByTheBoard,
+            islands: cypcb_world::components::Islands::Kept,
         })
 }
 

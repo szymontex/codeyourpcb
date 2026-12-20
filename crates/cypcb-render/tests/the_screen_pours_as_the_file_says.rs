@@ -28,11 +28,28 @@ fn board(clearance: f64) -> String {
     )
 }
 
+/// The same pour with its corner at (0, 10) cut off, which makes it a polygon
+/// and not a rectangle: the two are filled by different code.
+fn cut(source: String) -> String {
+    let at = "(xy 20 10) (xy 0 10)";
+    assert_eq!(source.matches(at).count(), 1);
+    source.replace(at, "(xy 20 10) (xy 1 10) (xy 0 9)")
+}
+
 #[test]
 fn the_pour_on_the_screen_keeps_the_clearance_of_the_zone() {
-    for clearance in [0.2, 0.5] {
+    for source in [0.2, 0.5]
+        .map(board)
+        .into_iter()
+        .chain([0.2, 0.5].map(|c| cut(board(c))))
+    {
+        let clearance = if source.contains("(clearance 0.2)") {
+            0.2
+        } else {
+            0.5
+        };
         let mut engine = PcbEngine::new();
-        let errors = engine.load_kicad(&board(clearance));
+        let errors = engine.load_kicad(&source);
         assert!(errors.is_empty(), "the board loads: {errors}");
         let snapshot = engine.build_snapshot();
         // The copper stops left of the side of the SIG pad at x = 9.5, and

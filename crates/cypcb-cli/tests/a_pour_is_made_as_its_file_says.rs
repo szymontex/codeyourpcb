@@ -34,6 +34,14 @@ fn board(pads: &str, clearance: f64) -> String {
     )
 }
 
+/// The same pour with its corner at (0, 10) cut off, which makes it a polygon
+/// and not a rectangle: the two are filled by different code.
+fn cut(source: String) -> String {
+    let at = "(xy 20 10) (xy 0 10)";
+    assert_eq!(source.matches(at).count(), 1);
+    source.replace(at, "(xy 20 10) (xy 1 10) (xy 0 9)")
+}
+
 fn cypcb(args: &[&str], board: &Path) -> String {
     let output = Command::new(env!("CARGO_BIN_EXE_cypcb"))
         .args(args)
@@ -107,8 +115,16 @@ fn gap_cut(corners: &[(f64, f64)]) -> bool {
         .any(|(x, y)| (x - 3.2).abs() < 0.005 && (4.0..6.0).contains(y))
 }
 
-fn exported(name: &str, pads: &str, clearance: f64, handoff: bool) -> Vec<(f64, f64)> {
-    let (dir, file) = written(name, &board(pads, clearance));
+/// `board` with `words` beside the zone's outline, for what it does with an
+/// island.
+fn with_islands(source: String, words: &str) -> String {
+    let at = "(hatch edge 0.5)";
+    assert_eq!(source.matches(at).count(), 1);
+    source.replace(at, &format!("{at} {words}"))
+}
+
+fn exported(name: &str, source: &str, handoff: bool) -> Vec<(f64, f64)> {
+    let (dir, file) = written(name, source);
     let out = dir.join("out");
     let out_arg = out.to_str().expect("a path in UTF-8");
     let mut args = vec!["export", "-o", out_arg, "--house", "jlcpcb"];
@@ -129,16 +145,18 @@ fn exported(name: &str, pads: &str, clearance: f64, handoff: bool) -> Vec<(f64, 
 #[test]
 fn the_gerber_keeps_the_clearance_of_the_zone() {
     for clearance in [0.2, 0.5] {
-        let found = exported("cypcb-pour-gerber", "", clearance, false);
-        let kept = clearance_kept(&found);
-        assert!((kept - clearance).abs() < 0.005, "{kept} for {clearance}");
+        for source in [board("", clearance), cut(board("", clearance))] {
+            let found = exported("cypcb-pour-gerber", &source, false);
+            let kept = clearance_kept(&found);
+            assert!((kept - clearance).abs() < 0.005, "{kept} for {clearance}");
+        }
     }
 }
 
 #[test]
 fn the_gerber_joins_the_pads_the_way_the_zone_says() {
     for (pads, cut) in [("", true), ("yes", false)] {
-        let found = exported("cypcb-pour-joins", pads, 0.2, false);
+        let found = exported("cypcb-pour-joins", &board(pads, 0.2), false);
         assert_eq!(gap_cut(&found), cut, "connect_pads {pads}");
     }
 }
@@ -146,20 +164,56 @@ fn the_gerber_joins_the_pads_the_way_the_zone_says() {
 #[test]
 fn the_handoff_document_keeps_the_clearance_of_the_zone() {
     for clearance in [0.2, 0.5] {
-        let found = exported("cypcb-pour-handoff", "", clearance, true);
-        let kept = clearance_kept(&found);
-        assert!((kept - clearance).abs() < 0.005, "{kept} for {clearance}");
+        for source in [board("", clearance), cut(board("", clearance))] {
+            let found = exported("cypcb-pour-handoff", &source, true);
+            let kept = clearance_kept(&found);
+            assert!((kept - clearance).abs() < 0.005, "{kept} for {clearance}");
+        }
     }
 }
 
 /// At 0.2 mm the pour goes through the 0.8 mm between the tracks; at 0.5 mm
-/// the copper right of them is cut off from the pad.
+/// the copper right of them, about 48 mm2, is cut off from the pad. A zone
+/// that keeps its islands has one there, and `pour-island` says so.
 #[test]
 fn pour_island_asks_the_clearance_of_the_zone() {
-    for (clearance, islands) in [(0.2, 0), (0.5, 1)] {
-        let (_dir, file) = written("cypcb-pour-island", &board("", clearance));
-        let said = cypcb(&["check"], &file);
-        let found = said.matches("pour-island").count() > 0;
-        assert_eq!(found, islands > 0, "{clearance}\n{said}");
+    let keeps = "(island_removal_mode 1)";
+    for (clearance, words, reported) in [(0.2, keeps, false), (0.5, keeps, true), (0.5, "", false)]
+    {
+        let source = with_islands(board("", clearance), words);
+        for source in [source.clone(), cut(source)] {
+            let (_dir, file) = written("cypcb-pour-island", &source);
+            let said = cypcb(&["check"], &file);
+            let found = said.contains("pour-island");
+            assert_eq!(found, reported, "{clearance} {words}\n{said}");
+        }
+    }
+}
+
+/// A GND via in the copper right of the tracks, which joins it to its net.
+const VIA: &str = "(via (at 17 5) (size 0.6) (drill 0.3) (layers \"F.Cu\" \"B.Cu\") (net 1))";
+
+/// KiCad takes an island out of a zone that says nothing, keeps it in one that
+/// says `1`, and takes it out below the area it states after `2`. Copper a via
+/// of its net stands in is no island.
+#[test]
+fn the_gerber_has_the_islands_the_zone_keeps() {
+    for (clearance, words, kept) in [
+        (0.2, "", true),
+        (0.5, "", false),
+        (0.5, "(island_removal_mode 1)", true),
+        (0.5, "(island_removal_mode 2) (island_area_min 100)", false),
+        (0.5, "(island_removal_mode 2) (island_area_min 10)", true),
+        (0.5, VIA, true),
+    ] {
+        let source = match words {
+            VIA => board("", clearance).replace("  (zone", &format!("  {VIA}\n  (zone")),
+            _ => with_islands(board("", clearance), words),
+        };
+        for source in [source.clone(), cut(source)] {
+            let found = exported("cypcb-pour-islands", &source, false);
+            let right = found.iter().any(|(x, _)| *x > 15.0);
+            assert_eq!(right, kept, "{clearance} {words}");
+        }
     }
 }
