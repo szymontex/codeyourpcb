@@ -156,6 +156,28 @@ fn exported(name: &str, source: &str, handoff: bool) -> Vec<(f64, f64)> {
     corners(&text)
 }
 
+/// A zone that stops at x = 15.2 leaves an island of about 5 mm2 right of the
+/// tracks at 0.5 mm. KiCad takes it out after `2` with no area stated, which
+/// is 10 mm2, and keeps it below an area of 1 mm2.
+#[test]
+fn a_zone_that_states_no_least_area_takes_ten_square_millimetres() {
+    let narrow = |words: &str| {
+        let source = poured(0.5, words);
+        let at = "(xy 20 0) (xy 20 10)";
+        assert_eq!(source.matches(at).count(), 1);
+        source.replace(at, "(xy 15.2 0) (xy 15.2 10)")
+    };
+    for (words, kept) in [
+        ("(island_removal_mode 1)", true),
+        ("(island_removal_mode 2)", false),
+        ("(island_removal_mode 2) (island_area_min 1)", true),
+    ] {
+        let found = exported("cypcb-pour-least-area", &narrow(words), false);
+        let right = found.iter().any(|(x, _)| *x > 14.5);
+        assert_eq!(right, kept, "{words}");
+    }
+}
+
 #[test]
 fn the_gerber_keeps_the_clearance_of_the_zone() {
     for clearance in [0.2, 0.5] {
