@@ -1087,6 +1087,44 @@ The vias are not written back into the design. One line is what the board
 states; the holes are what the line produces, and writing them out would stitch
 the stitching on the next save.
 
+### How a pour is filled
+
+A pour is filled by the figures of the fab profile unless it states its own.
+Each word below states one figure, and a figure the pour leaves out is the one
+of the profile:
+
+```
+zone GND {
+    bounds 1mm, 1mm to 39mm, 29mm
+    layer top
+    net GND
+    clearance 0.5mm
+    min_width 0.25mm
+    thermal 0.5mm spoke 0.5mm
+    pads spokes
+    islands removed
+}
+```
+
+- `clearance`: what the pour keeps from copper of another net.
+- `min_width`: copper narrower than this is not poured.
+- `thermal <gap> spoke <width>`: the gap round a pad of the pour's own net,
+  and the width of each spoke across it. The grammar takes both or neither.
+- `pads`: how the pour joins the pads of its own net. `spokes` across the gap,
+  `spokes_on_drilled` for drilled pads and solid copper for the others,
+  `solid`, or `none`.
+- `islands`: what becomes of a piece of the pour that no copper of its net
+  reaches. `kept` leaves it, and `cypcb check` reports it as `pour-island`;
+  `removed` takes it out; `below 10` takes it out when it is smaller than
+  10 square millimetres.
+
+A pour that states any of these lays its spokes along the sides of each pad as
+the pad is turned, and at 45 degrees to them from a round pad.
+
+These are the figures a KiCad zone states. `cypcb from-kicad` writes them for
+every pour it reads, and `cypcb to-kicad` writes them back into the zone, so a
+board read from KiCad and saved is filled the same way after it is read back.
+
 **Layers:**
 - `top` or `Top`: Top copper layer
 - `bottom` or `Bottom`: Bottom copper layer

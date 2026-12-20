@@ -1807,6 +1807,35 @@ fn sync_zone(zone_def: &ZoneDef, world: &mut BoardWorld, _result: &mut SyncResul
         };
         world.ecs_mut().entity_mut(entity).insert(hatch);
     }
+
+    // And how it is filled, word by word: a figure it does not state is the
+    // one of the house, which is known only when the board is checked, routed
+    // or made, so what rides here is what the file said.
+    let fill = &zone_def.fill;
+    if fill.is_stated() {
+        use crate::components::{Islands, PourJoins};
+        use cypcb_parser::ast::{IslandsDef, PadsJoin};
+        let stated = crate::components::PourStated {
+            clearance: fill.clearance.as_ref().map(|d| d.to_nm()),
+            min_width: fill.min_width.as_ref().map(|d| d.to_nm()),
+            thermal: fill
+                .thermal
+                .as_ref()
+                .map(|(gap, spoke)| (gap.to_nm(), spoke.to_nm())),
+            joins: fill.pads.map(|join| match join {
+                PadsJoin::Spokes => PourJoins::Spokes,
+                PadsJoin::SpokesOnDrilled => PourJoins::SpokesToDrilled,
+                PadsJoin::Solid => PourJoins::Solid,
+                PadsJoin::None => PourJoins::Nothing,
+            }),
+            islands: fill.islands.map(|islands| match islands {
+                IslandsDef::Kept => Islands::Kept,
+                IslandsDef::Removed => Islands::Removed,
+                IslandsDef::Below(mm2) => Islands::RemovedBelow((mm2 * 1e6).round() as u64),
+            }),
+        };
+        world.ecs_mut().entity_mut(entity).insert(stated);
+    }
 }
 
 /// Place the vias every stitched pour asked for.

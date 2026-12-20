@@ -31,6 +31,10 @@ impl FromKicadCommand {
             .wrap_err_with(|| format!("Failed to read {}", self.file.display()))?;
 
         let mut world = parsed.world;
+        // What each zone states for its fill, so the design written below
+        // states it too: without it a pour is saved with the figures of the
+        // house, and filled by them when the file is read back.
+        world.fill_pours_by(&parsed.pour_fills);
 
         // The importer hands routed copper back as `reference_routes` rather
         // than as entities on the board - it is what the router is measured

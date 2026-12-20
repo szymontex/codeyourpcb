@@ -21,10 +21,10 @@ use crate::ast::{
     format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
     BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, Definition, DiffPairDef,
     Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
-    ImplementsClause, ImportDef, InterfaceDef, LayerCoverageDef, LayerType, ModuleDef,
+    ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType, ModuleDef,
     ModuleInstance, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef,
-    PadShape, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
-    RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
+    PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
+    PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
     StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc,
     TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
 };
@@ -1765,6 +1765,7 @@ impl<'a> Reader<'a> {
         let mut radius = None;
         let mut priority = None;
         let mut hatch = None;
+        let mut fill = PourFillDef::default();
 
         while !self.done() && !self.eat(&TokenKind::RBrace) {
             match self.peek_ident() {
@@ -1842,10 +1843,79 @@ impl<'a> Reader<'a> {
                         None => self.unexpected("a radius like `3mm`"),
                     }
                 }
+                Some("clearance") => {
+                    self.bump();
+                    match self.dimension() {
+                        Some(clearance) => fill.clearance = Some(clearance),
+                        None => self.unexpected("a clearance like `0.5mm`"),
+                    }
+                }
+                Some("min_width") => {
+                    self.bump();
+                    match self.dimension() {
+                        Some(width) => fill.min_width = Some(width),
+                        None => self.unexpected("a width like `0.25mm`"),
+                    }
+                }
+                Some("thermal") => {
+                    self.bump();
+                    let Some(gap) = self.dimension() else {
+                        self.unexpected("a gap like `0.5mm`");
+                        continue;
+                    };
+                    if !self.eat_word("spoke") {
+                        self.unexpected("`spoke` and a width after the thermal gap");
+                        continue;
+                    }
+                    let Some(spoke) = self.dimension() else {
+                        self.unexpected("a spoke width like `0.5mm` after `spoke`");
+                        continue;
+                    };
+                    fill.thermal = Some((gap, spoke));
+                }
+                Some("pads") => {
+                    self.bump();
+                    let join = self.peek_ident().and_then(PadsJoin::from_word);
+                    match join {
+                        Some(join) => {
+                            self.bump();
+                            fill.pads = Some(join);
+                        }
+                        None => self.unexpected("`spokes`, `spokes_on_drilled`, `solid` or `none`"),
+                    }
+                }
+                Some("islands") => {
+                    self.bump();
+                    if self.eat_word("kept") {
+                        fill.islands = Some(IslandsDef::Kept);
+                    } else if self.eat_word("removed") {
+                        fill.islands = Some(IslandsDef::Removed);
+                    } else if self.eat_word("below") {
+                        match self.number() {
+                            Some((area, _)) if area >= 0.0 => {
+                                fill.islands = Some(IslandsDef::Below(area))
+                            }
+                            _ => self.unexpected("an area in square millimetres like `10`"),
+                        }
+                    } else {
+                        self.unexpected("`kept`, `removed` or `below` and an area");
+                    }
+                }
                 _ => self.unknown_property(
                     "zone",
                     &[
-                        "bounds", "layer", "net", "stitch", "radius", "hatch", "priority",
+                        "bounds",
+                        "layer",
+                        "net",
+                        "stitch",
+                        "radius",
+                        "hatch",
+                        "priority",
+                        "clearance",
+                        "min_width",
+                        "thermal",
+                        "pads",
+                        "islands",
                     ],
                 ),
             }
@@ -1866,6 +1936,7 @@ impl<'a> Reader<'a> {
             radius,
             hatch,
             priority,
+            fill,
             span: Span::new(start, self.behind()),
         })
     }

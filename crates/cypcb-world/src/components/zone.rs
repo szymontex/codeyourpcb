@@ -231,6 +231,57 @@ pub enum Islands {
     RemovedBelow(u64),
 }
 
+/// The figures of its fill a pour in a `.cypcb` states, word by word: `None`
+/// is one it leaves to the house.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct PourStated {
+    /// `clearance 0.5mm`.
+    pub clearance: Option<cypcb_core::Nm>,
+    /// `min_width 0.25mm`.
+    pub min_width: Option<cypcb_core::Nm>,
+    /// `thermal 0.5mm spoke 0.5mm`: the gap, then the width of a spoke.
+    pub thermal: Option<(cypcb_core::Nm, cypcb_core::Nm)>,
+    /// `pads spokes`.
+    pub joins: Option<PourJoins>,
+    /// `islands removed`.
+    pub islands: Option<Islands>,
+}
+
+impl PourStated {
+    /// Every figure of `fill`, so a pour read from a KiCad zone is written down
+    /// with all it states.
+    pub fn all_of(fill: PourFill) -> Self {
+        PourStated {
+            clearance: Some(fill.clearance),
+            min_width: Some(fill.min_width),
+            thermal: Some((fill.thermal_gap, fill.spoke_width)),
+            joins: Some(fill.joins),
+            islands: Some(fill.islands),
+        }
+    }
+
+    /// The fill of a pour that states this, with the figures of `house` where
+    /// it states none.
+    ///
+    /// Its spokes run by the pad, as those of every pour filled by the figures
+    /// of its own file do: a pour read from KiCad and saved is filled the same
+    /// way after it is read back.
+    pub fn over(self, house: PourFill) -> PourFill {
+        let (thermal_gap, spoke_width) = self
+            .thermal
+            .unwrap_or((house.thermal_gap, house.spoke_width));
+        PourFill {
+            clearance: self.clearance.unwrap_or(house.clearance),
+            min_width: self.min_width.unwrap_or(house.min_width),
+            thermal_gap,
+            spoke_width,
+            joins: self.joins.unwrap_or(house.joins),
+            spokes: SpokesRun::ByThePad,
+            islands: self.islands.unwrap_or(house.islands),
+        }
+    }
+}
+
 /// Which way the spokes of a pad run.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum SpokesRun {

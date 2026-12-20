@@ -767,6 +767,11 @@ module.exports = grammar({
       $.zone_radius,
       $.zone_hatch,
       $.zone_priority,
+      $.zone_clearance,
+      $.zone_min_width,
+      $.zone_thermal,
+      $.zone_pads,
+      $.zone_islands,
     ),
 
     // priority 1
@@ -776,6 +781,48 @@ module.exports = grammar({
     zone_priority: $ => seq(
       'priority',
       field('value', $.number),
+    ),
+
+    // clearance 0.5mm, min_width 0.25mm, thermal 0.5mm spoke 0.5mm,
+    // pads spokes, islands removed
+    //
+    // How the pour is filled, one figure a word: what it keeps from copper of
+    // another net, the narrowest copper it pours, the gap round a pad of its
+    // own net and the spokes across it, how its own pads are joined, and what
+    // becomes of a piece no copper of its net reaches. A figure the pour does
+    // not state is the one of the house. They are the figures a KiCad zone
+    // states, so a board read from KiCad and saved keeps them.
+    zone_clearance: $ => seq(
+      'clearance',
+      field('value', $.dimension),
+    ),
+
+    zone_min_width: $ => seq(
+      'min_width',
+      field('value', $.dimension),
+    ),
+
+    zone_thermal: $ => seq(
+      'thermal',
+      field('gap', $.dimension),
+      'spoke',
+      field('spoke', $.dimension),
+    ),
+
+    zone_pads: $ => seq(
+      'pads',
+      field('join', choice('spokes', 'spokes_on_drilled', 'solid', 'none')),
+    ),
+
+    // islands kept | islands removed | islands below 10
+    //
+    // The area after `below` is in square millimetres, as KiCad states it.
+    zone_islands: $ => seq(
+      'islands',
+      choice(
+        field('keep', choice('kept', 'removed')),
+        seq('below', field('area', $.number)),
+      ),
     ),
 
     // hatch 0.3mm pitch 1mm

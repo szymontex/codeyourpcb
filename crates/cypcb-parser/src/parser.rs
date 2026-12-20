@@ -34,12 +34,13 @@ use crate::ast::{
     format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
     BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, CurrentUnit, CurrentValue,
     Definition, DiffPairDef, Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef,
-    Identifier, ImplementsClause, ImportDef, InterfaceDef, LayerCoverageDef, LayerType, ModuleDef,
-    ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef,
-    PadDef, PadShape, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
-    RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
-    StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc,
-    TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
+    Identifier, ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType,
+    ModuleDef, ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints, NetDef,
+    OutlineDef, PadDef, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef,
+    PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile,
+    Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef,
+    Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef,
+    ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::node_kinds;
@@ -1401,6 +1402,7 @@ impl CypcbParser {
         let mut radius: Option<Dimension> = None;
         let mut hatch: Option<HatchDef> = None;
         let mut priority: Option<u32> = None;
+        let mut fill = PourFillDef::default();
 
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -1465,6 +1467,63 @@ impl CypcbParser {
                             }
                         }
                     }
+                    "zone_clearance" => {
+                        fill.clearance = get_child_by_field(&prop, "value")
+                            .and_then(|n| self.convert_dimension(source, &n, errors));
+                    }
+                    "zone_min_width" => {
+                        fill.min_width = get_child_by_field(&prop, "value")
+                            .and_then(|n| self.convert_dimension(source, &n, errors));
+                    }
+                    "zone_thermal" => {
+                        let gap = get_child_by_field(&prop, "gap")
+                            .and_then(|n| self.convert_dimension(source, &n, errors));
+                        let spoke = get_child_by_field(&prop, "spoke")
+                            .and_then(|n| self.convert_dimension(source, &n, errors));
+                        if let (Some(gap), Some(spoke)) = (gap, spoke) {
+                            fill.thermal = Some((gap, spoke));
+                        }
+                    }
+                    "zone_pads" => match get_child_by_field(&prop, "join") {
+                        // Tree-sitter puts in the word a bare `pads` lacks, and
+                        // marks it missing rather than as an error.
+                        Some(join) if join.is_missing() => errors.push(ParseError::syntax(
+                            "expected `spokes`, `spokes_on_drilled`, `solid` or `none`",
+                            source.to_string(),
+                            span_of(&prop),
+                        )),
+                        join => {
+                            fill.pads =
+                                join.and_then(|n| PadsJoin::from_word(node_text(source, &n)));
+                        }
+                    },
+                    "zone_islands" => {
+                        if let Some(keep) = get_child_by_field(&prop, "keep") {
+                            if keep.is_missing() {
+                                errors.push(ParseError::syntax(
+                                    "expected `kept`, `removed` or `below` and an area",
+                                    source.to_string(),
+                                    span_of(&prop),
+                                ));
+                                continue;
+                            }
+                            fill.islands = match node_text(source, &keep) {
+                                "kept" => Some(IslandsDef::Kept),
+                                _ => Some(IslandsDef::Removed),
+                            };
+                        } else if let Some(area) = get_child_by_field(&prop, "area") {
+                            match node_text(source, &area).parse::<f64>() {
+                                Ok(area) if area >= 0.0 => {
+                                    fill.islands = Some(IslandsDef::Below(area))
+                                }
+                                _ => errors.push(ParseError::syntax(
+                                    "expected an area in square millimetres like `10`",
+                                    source.to_string(),
+                                    span_of(&area),
+                                )),
+                            }
+                        }
+                    }
                     "zone_radius" => {
                         radius = get_child_by_field(&prop, "radius")
                             .and_then(|n| self.convert_dimension(source, &n, errors));
@@ -1496,6 +1555,7 @@ impl CypcbParser {
             radius,
             hatch,
             priority,
+            fill,
             span: span_of(node),
         })
     }

@@ -835,7 +835,14 @@ fn write_zones(
     rules: Option<&KicadDesignRules>,
     out: &mut String,
 ) {
-    let zones: Vec<(Zone, Option<ZoneOutline>, KeepoutKinds, u32)> = {
+    type Written = (
+        Zone,
+        Option<ZoneOutline>,
+        KeepoutKinds,
+        u32,
+        Option<cypcb_world::components::PourStated>,
+    );
+    let zones: Vec<Written> = {
         // In the order the board was built. A keepout that forbids only some
         // kinds carries a component a pour does not, which puts the two in
         // different archetypes, and the archetypes are walked in an order of
@@ -846,20 +853,24 @@ fn write_zones(
             Option<&ZoneOutline>,
             Option<&KeepoutKinds>,
             Option<&cypcb_world::components::PourPriority>,
+            Option<&cypcb_world::components::PourFill>,
+            Option<&cypcb_world::components::PourStated>,
         )>(world.ecs_mut())
         .into_iter()
-        .map(|(zone, outline, kinds, priority)| {
+        .map(|(zone, outline, kinds, priority, fill, stated)| {
             (
                 zone.clone(),
                 outline.cloned(),
                 KeepoutKinds::of(kinds),
                 priority.map_or(0, |p| p.0),
+                fill.map(|fill| cypcb_world::components::PourStated::all_of(*fill))
+                    .or(stated.copied()),
             )
         })
         .collect()
     };
 
-    for (zone, outline, kinds, priority) in zones {
+    for (zone, outline, kinds, priority, stated) in zones {
         // A flex region is not copper. It says which part of the board bends,
         // which KiCad has no area for - and writing it as a pour made it one
         // netless `(zone ...)` per copper layer, 32 of them for a region
@@ -951,14 +962,6 @@ fn write_zones(
             // wider than `min_trace_width` in every fab preset (0.09 to
             // 0.1524) and equal to it only in the prototype table, so on a
             // real board it threw away copper the fabricator would have made.
-            if let Some(rules) = rules {
-                let _ = writeln!(
-                    out,
-                    "    (connect_pads (clearance {}))",
-                    mm(rules.pour_clearance)
-                );
-                let _ = writeln!(out, "    (min_thickness {})", mm(rules.track_width));
-            }
             // The relief comes from the fab table, not from here. It used
             // to be two literals of 0.5mm, which is what a reader of this
             // file got whatever the board was checked against - and both
@@ -972,19 +975,7 @@ fn write_zones(
             // same reasoning the export command already applies to the
             // whole `(setup ...)` node - rules nobody chose are worse than
             // none, because KiCad believes them.
-            match rules {
-                Some(rules) => {
-                    let _ = writeln!(
-                        out,
-                        "    (fill yes (thermal_gap {}) (thermal_bridge_width {}))",
-                        mm(rules.thermal_relief_gap),
-                        mm(rules.thermal_relief_spoke_width)
-                    );
-                }
-                None => {
-                    let _ = writeln!(out, "    (fill yes)");
-                }
-            }
+            write_fill(out, stated.unwrap_or_default(), rules);
         }
         let _ = writeln!(out, "    (polygon");
         // The corners of the zone: the ring it was drawn as, or the four
@@ -1015,6 +1006,67 @@ fn write_zones(
 /// with an arc or a circle: those are written as the arc or the circle, with
 /// the middle point the file gave, and not as the line pieces they were
 /// sampled into.
+/// How a pour is filled, as KiCad states it in a zone: each figure the pour
+/// states, and those of the house where it states none. How pads are joined
+/// and what becomes of an island are written only when the pour states them,
+/// so a pour of the house reads in KiCad as it did.
+fn write_fill(
+    out: &mut String,
+    stated: cypcb_world::components::PourStated,
+    rules: Option<&KicadDesignRules>,
+) {
+    use cypcb_world::components::{Islands, PourJoins};
+    let clearance = stated.clearance.or(rules.map(|r| r.pour_clearance));
+    let min_width = stated.min_width.or(rules.map(|r| r.track_width));
+    let thermal = stated
+        .thermal
+        .or(rules.map(|r| (r.thermal_relief_gap, r.thermal_relief_spoke_width)));
+    let joins = match stated.joins {
+        None | Some(PourJoins::Spokes) => "",
+        Some(PourJoins::SpokesToDrilled) => " thru_hole_only",
+        Some(PourJoins::Solid) => " yes",
+        Some(PourJoins::Nothing) => " no",
+    };
+    match clearance {
+        Some(clearance) => {
+            let _ = writeln!(
+                out,
+                "    (connect_pads{joins} (clearance {}))",
+                mm(clearance)
+            );
+        }
+        None if !joins.is_empty() => {
+            let _ = writeln!(out, "    (connect_pads{joins})");
+        }
+        None => {}
+    }
+    if let Some(width) = min_width {
+        let _ = writeln!(out, "    (min_thickness {})", mm(width));
+    }
+    let mut fill = String::from("    (fill yes");
+    if let Some((gap, spoke)) = thermal {
+        let _ = write!(
+            fill,
+            " (thermal_gap {}) (thermal_bridge_width {})",
+            mm(gap),
+            mm(spoke)
+        );
+    }
+    // Inside the fill, where KiCad writes them.
+    match stated.islands {
+        Some(Islands::Kept) => fill.push_str(" (island_removal_mode 1)"),
+        Some(Islands::RemovedBelow(um2)) => {
+            let _ = write!(
+                fill,
+                " (island_removal_mode 2) (island_area_min {})",
+                um2 as f64 / 1e6
+            );
+        }
+        Some(Islands::Removed) | None => {}
+    }
+    let _ = writeln!(out, "{fill})");
+}
+
 fn write_edge_loop(
     out: &mut String,
     origin: cypcb_core::Point,
