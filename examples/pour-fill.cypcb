@@ -18,8 +18,8 @@
 // Check it with:
 //   cypcb check examples/pour-fill.cypcb
 //
-// It reports 1 unconnected pin: the header's first pin is on no net, on
-// purpose, so the pour has one pad to join and one to keep clear of.
+// It reports 1 unconnected pin and exits 1: the header's first pin is on no
+// net, on purpose, so the pour has one pad to join and one to keep clear of.
 
 version 1
 
