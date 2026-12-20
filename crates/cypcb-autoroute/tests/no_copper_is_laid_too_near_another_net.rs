@@ -256,7 +256,10 @@ fn the_mains_board_keeps_each_class_from_the_pads_of_the_others() {
     assert!(synced.errors.is_empty(), "{:?}", synced.errors);
     let (result, counts) = routed(&mut world, &library);
     assert_eq!(result.status, RoutingStatus::Complete);
-    assert_eq!(counts[0], 0, "the checker finds a clearance row the router laid");
+    assert_eq!(
+        counts[0], 0,
+        "the checker finds a clearance row the router laid"
+    );
 
     let rules = ruleset_for_world(RulesPreset::JlcpcbStandard2Layer, &world);
     let needed = |net: NetId| rules.constraints_for_net(net.id()).min_clearance.0;

@@ -366,9 +366,8 @@ impl DrcRule for ClearanceRule {
                 // pair asks the larger of its two.
                 let side_a_asks = min_clearance.max(stated(net_a, nc_a)).0;
                 let side_b_asks = min_clearance.max(stated(net_b, nc_b)).0;
-                let pad_asks = |pad: &PadBox| -> i64 {
-                    min_clearance.max(stated(pad.net.as_ref(), None)).0
-                };
+                let pad_asks =
+                    |pad: &PadBox| -> i64 { min_clearance.max(stated(pad.net.as_ref(), None)).0 };
 
                 let mut no_copper_in_reach = false;
                 // A pair with a teardrop in it is measured polygon against
@@ -398,7 +397,11 @@ impl DrcRule for ClearanceRule {
                                 ),
                                 (None, None) => unreachable!(),
                             };
-                        let poly_asks = if tear_a.is_some() { side_a_asks } else { side_b_asks };
+                        let poly_asks = if tear_a.is_some() {
+                            side_a_asks
+                        } else {
+                            side_b_asks
+                        };
                         let mut measured: Vec<Measured> = Vec::new();
                         if let Some(trace) = other_trace {
                             for seg in &trace.segments {
@@ -1320,9 +1323,10 @@ fn nearest_pair(a: &[(&Copper, i64)], b: &[(&Copper, i64)]) -> Measured {
             })
         })
         .min_by_key(|&(_, distance, asks)| (distance.saturating_sub(asks), distance))
-        .map_or(at_a_point((Point::ORIGIN, i64::MAX), 0), |(at, distance, asks)| {
-            at_a_point((at, distance), asks)
-        })
+        .map_or(
+            at_a_point((Point::ORIGIN, i64::MAX), 0),
+            |(at, distance, asks)| at_a_point((at, distance), asks),
+        )
 }
 
 /// Create a canonical pair ordering to avoid duplicate checks.

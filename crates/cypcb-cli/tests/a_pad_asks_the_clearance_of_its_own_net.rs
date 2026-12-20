@@ -292,7 +292,11 @@ trace C {
         .lines()
         .filter(|line| line.contains("teardrop 'C' ↔ U1"))
         .collect();
-    assert_eq!(rows.len(), 1, "the teardrop is too near the `HV` pad:\n{said}");
+    assert_eq!(
+        rows.len(),
+        1,
+        "the teardrop is too near the `HV` pad:\n{said}"
+    );
     assert!(
         rows[0].contains("0.80mm actual, 1.00mm required"),
         "the `HV` pad asks for its 1mm against the teardrop:\n{said}"
