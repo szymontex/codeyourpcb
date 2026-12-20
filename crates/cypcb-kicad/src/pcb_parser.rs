@@ -2334,16 +2334,18 @@ fn pour_fill(elem: &Sexp) -> Option<PourFill> {
             .max(length(list, "min_thickness")?),
         joins,
         spokes: SpokesRun::ByThePad,
-        islands: islands_of(list),
+        islands: node(list, "fill").map_or(Islands::Removed, |fill| islands_of(&fill)),
     })
 }
 
-/// What a zone does with an island, by `(island_removal_mode N)`: 0 or none
-/// takes it out, 1 keeps it, 2 takes it out below `(island_area_min A)` square
-/// millimetres, which is 10 where the zone says nothing.
-fn islands_of(zone: &[Sexp]) -> Islands {
+/// What a zone does with an island, by `(island_removal_mode N)` in its
+/// `(fill ...)`: 0 or none takes it out, 1 keeps it, 2 takes it out below
+/// `(island_area_min A)` square millimetres, which is 10 where the zone says
+/// nothing. KiCad writes both inside the fill, and a zone without a fill takes
+/// its islands out.
+fn islands_of(fill: &[Sexp]) -> Islands {
     let value = |name: &str| -> Option<String> {
-        let node = zone
+        let node = fill
             .iter()
             .find(|child| list_name(child).as_deref() == Some(name))?;
         get_string(node.list().ok()?.get(1)?)

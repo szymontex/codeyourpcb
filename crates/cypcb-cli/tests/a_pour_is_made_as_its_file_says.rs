@@ -117,10 +117,10 @@ fn gap_cut(corners: &[(f64, f64)]) -> bool {
         .any(|(x, y)| (x - 3.2).abs() < 0.005 && (4.0..6.0).contains(y))
 }
 
-/// `board` with `words` beside the zone's outline, for what it does with an
-/// island.
+/// `board` with `words` in the zone's `(fill ...)`, where KiCad writes what a
+/// zone does with an island.
 fn with_islands(source: String, words: &str) -> String {
-    let at = "(hatch edge 0.5)";
+    let at = "(thermal_bridge_width 0.3)";
     assert_eq!(source.matches(at).count(), 1);
     source.replace(at, &format!("{at} {words}"))
 }
@@ -130,8 +130,8 @@ fn with_islands(source: String, words: &str) -> String {
 fn poured(clearance: f64, words: &str) -> String {
     let source = board("", clearance);
     match words.split_once(VIA) {
-        Some((zone, _)) => {
-            with_islands(source, zone).replace("  (zone", &format!("  {VIA}\n  (zone"))
+        Some((fill, _)) => {
+            with_islands(source, fill).replace("  (zone", &format!("  {VIA}\n  (zone"))
         }
         None => with_islands(source, words),
     }
