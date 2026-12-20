@@ -107,6 +107,9 @@ pub fn load_kicad(path: &Path) -> Result<LoadedBoard> {
     let library = parsed.library;
     world.set_footprints(library.clone());
     world.rebuild_spatial_index_from_library(&library);
+    // KiCad fills each zone by the figures the zone states, and so is what is
+    // asked of the copper here.
+    world.fill_pours_by(&parsed.pour_fills);
 
     // The copper the file already carries. Without this a board that arrives
     // routed reads as unrouted: every trace in the file would be dropped on

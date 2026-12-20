@@ -9,6 +9,8 @@
 //!
 //! These tests hold the two to the same geometry.
 
+use cypcb_core::pour_shape::{convex_contains, twice_area};
+use cypcb_core::{Nm, Point, Rect};
 use cypcb_render::PcbEngine;
 
 /// A board with a pad in the middle of a pour that is on another net.
@@ -56,36 +58,56 @@ fn pours(source: &str) -> Vec<serde_json::Value> {
         .unwrap_or_default()
 }
 
+/// Every piece of copper the viewer is given for its pours, by its corners:
+/// the rectangles and the convex pieces.
+fn pieces(pours: &[serde_json::Value]) -> Vec<Vec<Point>> {
+    let whole = |v: &serde_json::Value| Nm(v.as_i64().expect("a number"));
+    let mut pieces = Vec::new();
+    for pour in pours {
+        for rect in pour["rects"].as_array().expect("rectangles") {
+            let (low, high) = (
+                Point::new(whole(&rect[0]), whole(&rect[1])),
+                Point::new(whole(&rect[2]), whole(&rect[3])),
+            );
+            pieces.push(Rect::new(low, high).corners().to_vec());
+        }
+        for ring in pour["polygons"].as_array().into_iter().flatten() {
+            let corners = ring.as_array().expect("corners").iter();
+            pieces.push(
+                corners
+                    .map(|c| Point::new(whole(&c[0]), whole(&c[1])))
+                    .collect(),
+            );
+        }
+    }
+    pieces
+}
+
 #[test]
 fn the_snapshot_carries_the_pour_as_copper_not_as_its_outline() {
     let pours = pours(SOURCE);
     assert_eq!(pours.len(), 1, "one zone on one layer is one pour");
 
-    let rects = pours[0]["rects"].as_array().expect("rectangles");
+    let pieces = pieces(&pours);
     assert!(
-        rects.len() > 1,
+        pieces.len() > 1,
         "a pad cut out of the middle splits the plane into several pieces, got {}",
-        rects.len()
+        pieces.len()
     );
 
     // The pad is on VCC and the pour is on GND, so no copper may cover it.
-    let pad_x = 10_000_000_i64;
-    let pad_y = 10_000_000_i64;
-    for rect in rects {
-        let r: Vec<i64> = rect
-            .as_array()
-            .expect("four numbers")
-            .iter()
-            .map(|v| v.as_i64().expect("a number"))
-            .collect();
-        let covers = r[0] <= pad_x && pad_x <= r[2] && r[1] <= pad_y && pad_y <= r[3];
-        assert!(!covers, "the plane covers a pad on another net: {r:?}");
+    let pad = Point::from_mm(10.0, 10.0);
+    for piece in &pieces {
+        assert!(
+            !convex_contains(piece, pad),
+            "the plane covers a pad on another net: {piece:?}"
+        );
     }
 }
 
 #[test]
-fn the_viewer_and_the_gerber_are_given_the_same_rectangles() {
-    // The exporter emits one Gerber region per rectangle, so counting `G36`
+fn the_viewer_and_the_gerber_are_given_the_same_pieces() {
+    // The exporter emits one Gerber region per piece, so counting `G36`
     // in the top copper file counts the same geometry the snapshot carries.
     // If either side ever computes its own, this test is what notices.
     let mut engine = PcbEngine::new();
@@ -95,10 +117,7 @@ fn the_viewer_and_the_gerber_are_given_the_same_rectangles() {
         "the board in this test does not load: {loaded}"
     );
 
-    let drawn: usize = pours(SOURCE)
-        .iter()
-        .map(|pour| pour["rects"].as_array().map_or(0, |r| r.len()))
-        .sum();
+    let drawn = pieces(&pours(SOURCE)).len();
 
     let mut world = cypcb_world::BoardWorld::new();
     let mut library = cypcb_world::footprint::FootprintLibrary::new();
@@ -276,20 +295,11 @@ fn for_fab(name: &str) -> String {
     SOURCE.replace("    layers 2\n", &format!("    layers 2\n    fab {name}\n"))
 }
 
-/// Every square nanometre of copper the snapshot carries for its pours.
+/// Twice every square nanometre of copper the snapshot carries for its pours.
 fn copper_area(source: &str) -> i128 {
-    pours(source)
+    pieces(&pours(source))
         .iter()
-        .flat_map(|pour| pour["rects"].as_array().cloned().unwrap_or_default())
-        .map(|rect| {
-            let r: Vec<i128> = rect
-                .as_array()
-                .expect("four numbers")
-                .iter()
-                .map(|v| v.as_i64().expect("a number") as i128)
-                .collect();
-            (r[2] - r[0]) * (r[3] - r[1])
-        })
+        .map(|piece| twice_area(piece).abs())
         .sum()
 }
 
@@ -318,7 +328,7 @@ fn the_plane_on_screen_is_the_one_the_named_house_will_pour() {
     let wide = copper_area(&for_fab("jlcpcb_standard_2layer"));
     let narrow = copper_area(&for_fab("jlcpcb_advanced_4layer"));
     eprintln!(
-        "pour clearance {:?} draws {wide} nm2, {:?} draws {narrow} nm2, difference {}",
+        "pour clearance {:?} draws {wide}, {:?} draws {narrow}, difference {}, in half nm2",
         standard.min_copper_pour_clearance,
         advanced.min_copper_pour_clearance,
         narrow - wide

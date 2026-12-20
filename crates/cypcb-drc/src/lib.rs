@@ -224,10 +224,13 @@ pub fn run_drc(world: &mut BoardWorld, rules: &DesignRules) -> DrcResult {
         Box::new(rules::HatchEtchableRule),
     ];
 
-    // Run each checker
+    // Run each checker. Two of them ask which copper is joined to which, and
+    // the pours are filled once for both.
+    rules::hold_copper(world, rules);
     for checker in &checkers {
         violations.extend(checker.check(world, rules));
     }
+    rules::let_go_of_copper(world);
 
     // Sort into a canonical order. The rules run in a fixed sequence, but each
     // one walks the spatial index or an ECS query, and neither promises the

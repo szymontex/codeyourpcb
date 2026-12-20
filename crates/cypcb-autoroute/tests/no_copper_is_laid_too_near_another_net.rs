@@ -475,14 +475,20 @@ fn the_search_goes_on_where_a_pin_is_open() {
     assert_eq!(results.len(), 2);
 }
 
-/// `plane_board` comes out whole with one finding of the router's own, and
-/// without copper it has more open pins than that.
+/// The one way on the top runs across a plane of it, whose far half then
+/// reaches no pad: a finding no board without the track has.
 #[test]
 fn the_search_goes_on_where_the_router_left_a_finding() {
-    let file = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../tests/fixtures/benchmark/plane_board.kicad_pcb");
-    let board = parse_kicad_pcb(&file).expect("the fixture reads");
-    let (mut world, library) = (board.world, board.library);
+    let at = [
+        (Some("A"), 5.0, 10.0),
+        (Some("A"), 35.0, 10.0),
+        (Some("G"), 20.0, 5.0),
+    ];
+    let (mut world, library) = pads(&at, 2);
+    let ground = world.intern_net("G");
+    let plane = Rect::new(Point::from_mm(8.0, 1.0), Point::from_mm(32.0, 19.0));
+    let top = Layer::TopCopper.to_copper_mask();
+    world.spawn_entity((Zone::copper_pour_for_net(plane, top, ground),));
     let (results, rows) = searched(&mut world, &library, true);
     assert_eq!(results.len(), 2);
     let kept = results.iter().find(|r| r.name == KEEPS_CLEAR);

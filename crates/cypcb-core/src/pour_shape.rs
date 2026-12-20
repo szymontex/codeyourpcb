@@ -303,17 +303,20 @@ pub fn cut_all(mut pieces: Vec<Vec<Point>>, obstacles: &[Rect], clearance: Nm) -
     pieces
 }
 
+/// Whether two rectangles share no area. Touching edges share none.
+fn boxes_apart(a: Rect, b: Rect) -> bool {
+    a.max.x.0 <= b.min.x.0
+        || b.max.x.0 <= a.min.x.0
+        || a.max.y.0 <= b.min.y.0
+        || b.max.y.0 <= a.min.y.0
+}
+
 /// Every piece with the rectangle taken out of it.
 pub fn cut_pieces(pieces: Vec<Vec<Point>>, hole: Rect) -> Vec<Vec<Point>> {
     let mut next = Vec::with_capacity(pieces.len() + 3);
     for piece in pieces {
-        let bounds = shape_bounds(&piece);
         // A piece whose box misses the hole is not touched, which is most of them.
-        if bounds.max.x.0 <= hole.min.x.0
-            || hole.max.x.0 <= bounds.min.x.0
-            || bounds.max.y.0 <= hole.min.y.0
-            || hole.max.y.0 <= bounds.min.y.0
-        {
+        if boxes_apart(shape_bounds(&piece), hole) {
             next.push(piece);
         } else {
             next.extend(cut_box(&piece, hole));
@@ -404,11 +407,29 @@ pub fn grown_piece(piece: &[Point], gap: Nm) -> Vec<Point> {
 }
 
 /// Every piece with the convex polygon taken out of it.
+///
+/// A polygon of many sides stands for something round. Cut side by side it
+/// slices the plane from edge to edge as many times, and the next one slices
+/// those slices again: the routed boards of the test set came to 1.2 million
+/// pieces. Its box is cut first, so what its sides make stays inside the box.
 pub fn cut_pieces_by(pieces: Vec<Vec<Point>>, hole: &[Point]) -> Vec<Vec<Point>> {
-    pieces
-        .into_iter()
-        .flat_map(|piece| cut_convex(&piece, hole))
-        .collect()
+    if hole.is_empty() {
+        return pieces;
+    }
+    let around = shape_bounds(hole);
+    let mut next = Vec::with_capacity(pieces.len() + hole.len());
+    for piece in pieces {
+        if boxes_apart(shape_bounds(&piece), around) {
+            next.push(piece);
+        } else if hole.len() > 4 {
+            let inside = clip_to_rect(&piece, around);
+            next.extend(cut_box(&piece, around));
+            next.extend(inside.iter().flat_map(|inside| cut_convex(inside, hole)));
+        } else {
+            next.extend(cut_convex(&piece, hole));
+        }
+    }
+    next
 }
 
 /// Whether two convex pieces share a point. Touching counts, at an edge or at
@@ -594,10 +615,46 @@ pub fn segment_band(a: Point, b: Point, gap: Nm) -> Option<Vec<Point>> {
 /// tangent to the circle, with as many sides as keep the corners within
 /// [`ARC_ERROR`] of it.
 pub fn disc_around(centre: Point, gap: Nm) -> Vec<Point> {
-    let r = gap.0 as f64;
-    let sides =
-        ((std::f64::consts::PI / (r / (r + ARC_ERROR.0 as f64)).acos()).ceil() as usize).max(4);
-    let reach = r / (std::f64::consts::PI / sides as f64).cos();
+    ring_round(centre, gap, sides_within(gap, ARC_ERROR))
+}
+
+/// How far what a pour loses to something round may lie outside the circle.
+///
+/// The corners cost the plane this much at most and never its clearance. At a
+/// quarter of it the routed boards of the test set had the same open
+/// connections, one for one, and `check` took 1.7 times as long over them.
+pub const POUR_ARC_ERROR: Nm = Nm(20_000);
+
+/// What a pour loses to a convex land it keeps `reach` from: everything within
+/// `reach` of the polygon its corners span, which is a disc when it has one.
+///
+/// The sides of a round corner come in fours to the turn, so a land square to
+/// the axes keeps its four straight sides on its box, where cutting the box
+/// first leaves them nothing to cut.
+pub fn cut_round(corners: &[Point], reach: Nm) -> Vec<Point> {
+    if reach.0 <= 0 {
+        return corners.to_vec();
+    }
+    let sides = sides_within(reach, POUR_ARC_ERROR).next_multiple_of(4);
+    let discs: Vec<Point> = corners
+        .iter()
+        .flat_map(|&corner| ring_round(corner, reach, sides))
+        .collect();
+    match corners {
+        [_] => discs,
+        _ => hull(&discs).unwrap_or_default(),
+    }
+}
+
+/// The fewest sides a polygon round a circle has with its corners within
+/// `error` of it.
+fn sides_within(radius: Nm, error: Nm) -> usize {
+    let r = radius.0 as f64;
+    ((std::f64::consts::PI / (r / (r + error.0 as f64)).acos()).ceil() as usize).max(4)
+}
+
+fn ring_round(centre: Point, radius: Nm, sides: usize) -> Vec<Point> {
+    let reach = radius.0 as f64 / (std::f64::consts::PI / sides as f64).cos();
     (0..sides)
         .map(|k| {
             let angle = (k as f64 + 0.5) * std::f64::consts::TAU / sides as f64;
@@ -1024,6 +1081,66 @@ mod tests {
         // None of it inside the diamond.
         for piece in &left {
             assert!(!convex_interiors_overlap(piece, &diamond), "{piece:?}");
+        }
+    }
+
+    /// A hole of many sides has its box cut first. What lies between the box
+    /// and the hole is copper and stays, and every cut stays in the box.
+    #[test]
+    fn a_round_hole_takes_its_own_area_and_slices_nothing_beyond_its_box() {
+        let plane = ring(&[
+            (0, 0),
+            (10_000_000, 0),
+            (10_000_000, 10_000_000),
+            (0, 10_000_000),
+        ]);
+        let hole = cut_round(&[p(5_000_000, 5_000_000)], Nm(1_000_000));
+        assert!(
+            hole.len() > 4,
+            "a round hole has more sides: {}",
+            hole.len()
+        );
+        let left = cut_pieces_by(vec![plane.clone()], &hole);
+        // Each corner of a cut rounds to a nanometre, along 10 mm at most.
+        let off = (total(&left) - (twice_area(&plane) - twice_area(&hole))).abs();
+        assert!(off < 1_000_000_000, "{off} of {}", twice_area(&hole));
+        let around = shape_bounds(&hole);
+        let beyond = left.iter().filter(|q| {
+            boxes_apart(shape_bounds(q), around) || {
+                let b = shape_bounds(q);
+                b.min.x < around.min.x
+                    || b.max.x > around.max.x
+                    || b.min.y < around.min.y
+                    || b.max.y > around.max.y
+            }
+        });
+        assert_eq!(beyond.count(), 4, "the four sides round the box");
+    }
+
+    /// The straight sides of a land square to the axes lie on the box of its
+    /// cut at any reach, so cutting the box first leaves no sliver beside them.
+    #[test]
+    fn the_cut_round_a_square_land_has_its_sides_on_its_box() {
+        let land = ring(&[(0, 0), (800_000, 0), (800_000, 400_000), (0, 400_000)]);
+        for reach in [127_000, 200_000, 254_000, 500_000, 1_000_000] {
+            let cut = cut_round(&land, Nm(reach));
+            let b = shape_bounds(&cut);
+            let want = rect(-reach, -reach, 800_000 + reach, 400_000 + reach);
+            for (is, is_to_be) in [
+                (b.min.x, want.min.x),
+                (b.min.y, want.min.y),
+                (b.max.x, want.max.x),
+                (b.max.y, want.max.y),
+            ] {
+                assert!((is.0 - is_to_be.0).abs() <= 1, "{b:?} at {reach}");
+            }
+            let below = cut.iter().filter(|q| (q.y.0 - b.min.y.0).abs() <= 1);
+            let span: Vec<i64> = below.map(|q| q.x.0).collect();
+            let (from, to) = (span.iter().min(), span.iter().max());
+            assert!(
+                from <= Some(&0) && to >= Some(&800_000),
+                "{span:?} at {reach}"
+            );
         }
     }
 

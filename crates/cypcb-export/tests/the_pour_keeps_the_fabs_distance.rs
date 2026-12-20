@@ -24,7 +24,7 @@ use cypcb_export::pour::PourOptions;
 use cypcb_export::presets::from_name;
 use cypcb_world::components::zone::{Zone, ZoneKind};
 use cypcb_world::components::{
-    FootprintRef, Layer, NetConnections, Position, RefDes, Rotation, Value,
+    FootprintRef, Layer, NetConnections, PadShape, Position, RefDes, Rotation, Value,
 };
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
@@ -60,14 +60,55 @@ fn board() -> (BoardWorld, FootprintLibrary) {
     (world, FootprintLibrary::new())
 }
 
-/// Every y coordinate the top copper draws, in nanometres.
-fn drawn_ys(gerber: &str) -> Vec<i64> {
+/// Every region the top copper draws, in nanometres.
+fn regions(gerber: &str) -> Vec<Vec<Point>> {
+    let point = |line: &str| {
+        let (x, rest) = line.strip_prefix('X')?.split_once('Y')?;
+        let y = rest.split('D').next()?;
+        Some(Point::new(Nm(x.parse().ok()?), Nm(y.parse().ok()?)))
+    };
     gerber
-        .lines()
-        .filter(|line| line.contains("D01*"))
-        .filter_map(|line| line.split('Y').nth(1))
-        .filter_map(|rest| rest.trim_end_matches("D01*").parse().ok())
+        .split("G36*")
+        .skip(1)
+        .map(|region| region.split("G37*").next().unwrap_or(""))
+        .map(|body| body.lines().filter_map(point).collect())
         .collect()
+}
+
+/// How near the plane comes to a land of R1, in nanometres: the least distance
+/// between an edge of a region and an edge of a land.
+fn nearest(gerber: &str) -> f64 {
+    let library = FootprintLibrary::new();
+    let pads = &library.get("0402").expect("built in").pads;
+    let regions = regions(gerber);
+    assert!(regions.len() > 1, "the pads split the plane");
+    let to_segment = |p: Point, a: Point, b: Point| {
+        let v = |p: Point| (p.x.0 as f64, p.y.0 as f64);
+        let ((px, py), (ax, ay), (bx, by)) = (v(p), v(a), v(b));
+        let (dx, dy) = (bx - ax, by - ay);
+        let along = ((px - ax) * dx + (py - ay) * dy) / (dx * dx + dy * dy).max(1.0);
+        let along = along.clamp(0.0, 1.0);
+        (px - ax - along * dx).hypot(py - ay - along * dy)
+    };
+    let mut best = f64::MAX;
+    for pad in pads {
+        assert_eq!(pad.shape, PadShape::Rect);
+        let middle = Point::from_mm(15.0 + pad.position.x.to_mm(), 10.0 + pad.position.y.to_mm());
+        let (w, h) = (pad.size.0 .0 / 2, pad.size.1 .0 / 2);
+        let at = |x: i64, y: i64| Point::new(Nm(middle.x.0 + x), Nm(middle.y.0 + y));
+        let land = [at(-w, -h), at(w, -h), at(w, h), at(-w, h)];
+        for region in &regions {
+            for i in 0..region.len() {
+                let (a, b) = (region[i], region[(i + 1) % region.len()]);
+                for k in 0..4 {
+                    let (c, d) = (land[k], land[(k + 1) % 4]);
+                    let gap = to_segment(a, c, d).min(to_segment(c, a, b));
+                    best = best.min(gap);
+                }
+            }
+        }
+    }
+    best
 }
 
 fn poured(clearance_mm: f64) -> String {
@@ -106,49 +147,20 @@ fn a_tighter_clearance_leaves_more_copper() {
     // The whole point: the number reaches the geometry. At 0.254mm the plane
     // comes 0.046mm closer to the foreign pad than at 0.3mm, on every edge
     // that faces one.
-    let generous = drawn_ys(&poured(0.3));
-    let published = drawn_ys(&poured(0.254));
-
-    assert_eq!(
-        generous.len(),
-        published.len(),
-        "the same plane, cut the same number of ways"
-    );
-    assert_ne!(
-        generous, published,
-        "the clearance changed and no coordinate moved"
-    );
-
-    // Every coordinate that moved, moved by the difference between the two.
-    let moved: Vec<i64> = generous
-        .iter()
-        .zip(&published)
-        .filter(|(a, b)| a != b)
-        .map(|(a, b)| (a - b).abs())
-        .collect();
-    assert!(!moved.is_empty());
-    for delta in &moved {
-        assert_eq!(*delta, 46_000, "0.3mm - 0.254mm = 0.046mm: {moved:?}");
-    }
+    let generous = nearest(&poured(0.3));
+    let published = nearest(&poured(0.254));
+    assert!((generous - 300_000.0).abs() < 1.0, "{generous} nm");
+    assert!((published - 254_000.0).abs() < 1.0, "{published} nm");
 }
 
 #[test]
 fn the_pour_still_clears_the_foreign_pad() {
     // The direction that matters: tightening the clearance must not put copper
-    // on the pad. R1's pads sit at 14.5 and 15.5mm, 0.5mm tall, so the plane
-    // may not cross y = 9.75mm - 0.254mm anywhere near them.
-    let published = poured(0.254);
-    let pad_top = 10_250_000; // 10mm + half of 0.5mm
-    let nearest = drawn_ys(&published)
-        .into_iter()
-        .filter(|y| *y > 10_000_000)
-        .min()
-        .expect("the plane is drawn above the pad");
-
+    // on the pad, at a corner of it as little as beside it.
+    let gap = nearest(&poured(0.254));
     assert!(
-        nearest >= pad_top + 254_000,
-        "the plane comes within {}nm of the pad",
-        nearest - pad_top
+        gap >= 254_000.0,
+        "the plane comes within {gap} nm of the pad"
     );
 }
 

@@ -31,6 +31,7 @@ pub mod pad_entry;
 pub mod pad_land;
 pub mod paste_clearance;
 pub mod pour_island;
+pub(crate) mod sheets;
 pub mod silk_clearance;
 pub mod slot_clearance;
 pub mod solder_mask_bridge;
@@ -119,9 +120,10 @@ pub use land_outside_courtyard::LandOutsideCourtyardRule;
 pub use mounting_hole_clearance::MountingHoleClearanceRule;
 pub use neck_down::NeckDownRule;
 pub use net_split::{
-    copper_pieces, copper_pieces_without_pours, CopperPiece, NetCopper, NetSplitRule, PiecePin,
-    PieceSegment,
+    copper_pieces, copper_pieces_filled, copper_pieces_without_pours, CopperPiece, NetCopper,
+    NetSplitRule, PiecePin, PieceSegment,
 };
+pub(crate) use net_split::{hold_copper, let_go_of_copper};
 pub use pad_entry::PadEntryRule;
 pub use pad_land::PadLandRule;
 pub use paste_clearance::PasteClearanceRule;

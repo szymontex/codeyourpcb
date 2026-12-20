@@ -97,9 +97,8 @@ fn a_pour_round_a_window_is_one_sheet_that_reaches_its_pad() {
 
 #[test]
 fn control_the_window_is_what_cuts_the_pour() {
-    // The same pour on the board without the window is whole rectangles, and
-    // the window makes convex pieces of the rectangles it cuts: the fill has
-    // both kinds, which is what the rule has to read together.
+    // The same pour on the board without the window has copper where the window
+    // would be, and with it has none there and copper beside it.
     let rules = DesignRules::jlcpcb_2layer();
     let options = cypcb_core::pour::PourOptions {
         clearance: rules.min_copper_pour_clearance,
@@ -125,13 +124,13 @@ fn control_the_window_is_what_cuts_the_pour() {
         )
     };
     let (plain, windowed) = (fill(false), fill(true));
-    assert!(plain.shapes.is_empty());
-    assert!(
-        !windowed.shapes.is_empty(),
-        "the window cut no convex piece"
-    );
-    assert!(
-        !windowed.pieces.is_empty(),
-        "the window cut every rectangle"
-    );
+    let on = |filled: &cypcb_world::copper::FilledPour, at: Point| {
+        filled
+            .shapes
+            .iter()
+            .any(|piece| cypcb_core::pour_shape::convex_contains(piece, at))
+    };
+    let (middle, beside) = (at(20.0, 15.0), at(30.0, 15.0));
+    assert!(on(&plain, middle) && on(&plain, beside));
+    assert!(!on(&windowed, middle) && on(&windowed, beside));
 }

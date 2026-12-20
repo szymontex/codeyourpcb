@@ -9,6 +9,10 @@
 //! that ask for none: `blink` and `pour-island` (which carries a pour, so the
 //! IPC-2581 and plot paths that read a zone are in it). The same commands are
 //! run here and every byte is held against them.
+//!
+//! `pour-island.xml` was written again on 2026-12-20, when a pour began to go
+//! round copper with round corners: its GND set is that pour, and every byte
+//! outside the set is as it was.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;

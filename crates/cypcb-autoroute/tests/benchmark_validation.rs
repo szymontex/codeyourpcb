@@ -805,7 +805,10 @@ const DRC_RATCHETS: &[Ratchet] = &[
     //
     // 20 / 3 -> 22 / 4 on 2026-09-25: the board read the right way up rather
     // than as a mirror image of the file.
-    ("plane_board.kicad_pcb", "plane_board", 21, 3, 20, 2),
+    //
+    // 20 / 2 -> 19 / 1 on 2026-12-20, measured with pours cut round round
+    // lands: the plane comes out in the six pieces KiCad leaves of it.
+    ("plane_board.kicad_pcb", "plane_board", 20, 2, 19, 1),
 ];
 
 /// Routes every fixture and holds the line on completeness and DRC count.

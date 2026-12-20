@@ -61,3 +61,50 @@ fn a_zone_that_joins_no_pads_leaves_them_to_a_track() {
     let text = std::fs::read_to_string(&routed).unwrap_or_else(|e| panic!("{e}: {said}"));
     assert!(text.contains("(segment"), "{text}");
 }
+
+/// How many pads `check` finds that no copper reaches.
+fn bare_pads(name: &str, board: &str) -> usize {
+    let dir = cypcb_fixtures::scratch_dir("cypcb-zone-checked");
+    let file = dir.join(name);
+    std::fs::write(&file, board).expect("the scratch directory is writable");
+    let output = Command::new(env!("CARGO_BIN_EXE_cypcb"))
+        .args(["check", "--output", "json"])
+        .arg(&file)
+        .env("RUST_LOG", "off")
+        .output()
+        .expect("the binary runs");
+    let said = String::from_utf8_lossy(&output.stdout).to_string();
+    assert!(said.contains("\"violations\""), "a report: {said}");
+    said.matches("is on a net that no copper reaches").count()
+}
+
+/// `check` reads the same figures from the same file.
+#[test]
+fn check_names_the_pads_a_zone_joins_none_of() {
+    assert_eq!(bare_pads("yes.kicad_pcb", &board("yes")), 0);
+    assert_eq!(bare_pads("no.kicad_pcb", &board("no")), 2);
+}
+
+/// What a pad states of its own joint goes before what the zone states of all
+/// of them, and so does what its footprint states.
+#[test]
+fn a_pad_states_how_a_pour_joins_it() {
+    let pad = r#"(layers "F.Cu") (net 1 "GND"))"#;
+    let part = r#"(property "Reference" "#;
+    for (zone, stated, bare) in [("no", 2, 0), ("no", 1, 0), ("no", 3, 0), ("yes", 0, 2)] {
+        let on_pad = board(zone).replace(
+            pad,
+            &format!(r#"(layers "F.Cu") (net 1 "GND") (zone_connect {stated}))"#),
+        );
+        let on_part = board(zone).replace(part, &format!("(zone_connect {stated}) {part}"));
+        for (name, board) in [("pad.kicad_pcb", on_pad), ("part.kicad_pcb", on_part)] {
+            assert_eq!(board.matches("zone_connect").count(), 2, "on both parts");
+            assert_eq!(bare_pads(name, &board), bare, "{zone}, {stated}, {name}");
+        }
+    }
+    // A pad that says one thing on a part that says another.
+    let both = board("no")
+        .replace(part, &format!("(zone_connect 2) {part}"))
+        .replace(pad, r#"(layers "F.Cu") (net 1 "GND") (zone_connect 0))"#);
+    assert_eq!(bare_pads("both.kicad_pcb", &both), 2);
+}

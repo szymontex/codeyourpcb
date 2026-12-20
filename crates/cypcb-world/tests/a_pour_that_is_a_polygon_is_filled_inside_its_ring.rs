@@ -107,6 +107,40 @@ fn grown(rect: Rect, by: Nm) -> Rect {
     pour::grown(rect, by)
 }
 
+/// How far a point is from a land, in nanometres.
+fn distance(at: Point, land: &Rect) -> f64 {
+    let off = |v: i64, low: i64, high: i64| (low - v).max(v - high).max(0) as f64;
+    let x = off(at.x.0, land.min.x.0, land.max.x.0);
+    let y = off(at.y.0, land.min.y.0, land.max.y.0);
+    x.hypot(y)
+}
+
+/// That a plane lost the union of `holes`, each the land grown by the gap round
+/// it, and kept what is outside their round corners: at the four corners of the
+/// whole always, and at no more than four for each hole. Twice the areas, as
+/// `twice_area` gives them. A corner drawn 0.02 mm too wide keeps 0.7 of what a
+/// round one does.
+fn assert_lost(plane: i128, ring: &ZoneOutline, lands: &[(Rect, Nm)]) {
+    let holes: Vec<Rect> = lands.iter().map(|(land, gap)| grown(*land, *gap)).collect();
+    let around = Rect::new(p(0.0, 0.0), p(40.0, 30.0));
+    // The union by the rectangle algebra: the box round them less what is left
+    // of it after they are cut out.
+    let left_of_box: i128 = pour::fill(around, &holes, Nm::ZERO)
+        .iter()
+        .map(|piece| pour::area(*piece))
+        .sum();
+    let square = twice_area(ring.corners()) - 2 * (pour::area(around) - left_of_box);
+    let corner = |gap: Nm| 2.0 * (1.0 - std::f64::consts::PI / 4.0) * (gap.0 as f64).powi(2);
+    let corners = lands.iter().map(|(_, gap)| corner(*gap));
+    let least = 4.0 * 0.7 * corners.clone().fold(f64::MAX, f64::min);
+    let most = 4.0 * corners.sum::<f64>();
+    let kept = (plane - square) as f64;
+    assert!(
+        (least..=most).contains(&kept),
+        "{kept} kept at round corners, of {least} to {most}"
+    );
+}
+
 #[test]
 fn with_nothing_on_the_board_the_pour_is_its_ring() {
     let mut b = board(l_ring(), &[]);
@@ -129,19 +163,9 @@ fn a_foreign_pad_is_cut_out_with_the_clearance() {
     assert_eq!(obstacles.len(), 2, "the two pads of the 0402");
     let clearance = PourOptions::default().clearance;
 
-    let ring_area = twice_area(l_ring().corners());
-    let holes: Vec<Rect> = obstacles.iter().map(|o| grown(*o, clearance)).collect();
-    // The grown pads overlap each other at this clearance, so what is taken is
-    // their union, which the rectangle algebra gives: the box round them less
-    // what is left of it after they are cut out.
-    let around = Rect::new(p(0.0, 0.0), p(40.0, 30.0));
-    let left_of_box: i128 = pour::fill(around, &holes, Nm::ZERO)
-        .iter()
-        .map(|piece| pour::area(*piece))
-        .sum();
-    let cut = 2 * (pour::area(around) - left_of_box);
+    let lands: Vec<(Rect, Nm)> = obstacles.iter().map(|o| (*o, clearance)).collect();
     let area: i128 = filled.shapes.iter().map(|s| twice_area(s)).sum();
-    assert_eq!(area, ring_area - cut);
+    assert_lost(area, &l_ring(), &lands);
 }
 
 #[test]
@@ -164,12 +188,11 @@ fn every_corner_is_in_the_ring_and_out_of_every_clearance() {
             for &corner in shape {
                 assert!(ring.contains(corner), "{corner:?} outside the ring");
                 for o in &obstacles {
-                    let g = grown(*o, clearance);
-                    let strictly_in = corner.x.0 > g.min.x.0
-                        && corner.x.0 < g.max.x.0
-                        && corner.y.0 > g.min.y.0
-                        && corner.y.0 < g.max.y.0;
-                    assert!(!strictly_in, "{corner:?} inside the clearance {g:?}");
+                    let gap = distance(corner, o);
+                    assert!(
+                        gap >= clearance.0 as f64,
+                        "{corner:?} is {gap} nm from {o:?}"
+                    );
                 }
                 checked += 1;
             }
@@ -204,27 +227,18 @@ fn a_pad_of_the_pours_own_net_is_cut_with_the_gap_and_bridged() {
     let (foreign, own) = copper_on_layer(&mut b.world, &b.library, Layer::TopCopper, Some(b.gnd));
     assert_eq!(own.len(), 1);
     let options = PourOptions::default();
-    let mut holes: Vec<Rect> = foreign
-        .iter()
-        .map(|o| grown(*o, options.clearance))
-        .collect();
-    holes.push(grown(own[0], options.thermal_gap));
-    for hole in &holes {
-        for corner in hole.corners() {
+    let mut lands: Vec<(Rect, Nm)> = foreign.iter().map(|o| (*o, options.clearance)).collect();
+    lands.push((own[0], options.thermal_gap));
+    for (land, gap) in &lands {
+        for corner in grown(*land, *gap).corners() {
             assert!(
                 ring.contains(corner),
                 "a hole corner {corner:?} outside the ring"
             );
         }
     }
-    let around = Rect::new(p(0.0, 0.0), p(40.0, 30.0));
-    let left_of_box: i128 = pour::fill(around, &holes, Nm::ZERO)
-        .iter()
-        .map(|piece| pour::area(*piece))
-        .sum();
-    let cut = 2 * (pour::area(around) - left_of_box);
     let plane: i128 = filled.shapes.iter().map(|s| twice_area(s)).sum();
-    assert_eq!(plane, twice_area(ring.corners()) - cut);
+    assert_lost(plane, &ring, &lands);
 }
 
 #[test]

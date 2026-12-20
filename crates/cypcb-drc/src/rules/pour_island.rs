@@ -16,10 +16,12 @@ use cypcb_core::pour::PourOptions;
 use cypcb_core::Nm;
 use cypcb_core::{Point, Rect};
 use cypcb_world::BoardWorld;
+use rstar::AABB;
 
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
 
+use super::sheets::as_shapes;
 use super::DrcRule;
 
 /// Rule for pour copper that connects to nothing.
@@ -136,30 +138,6 @@ impl DrcRule for PourIslandRule {
     }
 }
 
-/// A fill as convex pieces and spokes alone: its rectangles as the rings of
-/// their corners, then the convex pieces it already has.
-fn as_shapes(filled: &cypcb_world::copper::FilledPour) -> (Vec<Vec<Point>>, Vec<Vec<Point>>) {
-    let ring = |rect: &Rect| {
-        vec![
-            rect.min,
-            Point::new(rect.max.x, rect.min.y),
-            rect.max,
-            Point::new(rect.min.x, rect.max.y),
-        ]
-    };
-    let join = |rects: &[Rect], shapes: &[Vec<Point>]| -> Vec<Vec<Point>> {
-        rects
-            .iter()
-            .map(ring)
-            .chain(shapes.iter().cloned())
-            .collect()
-    };
-    (
-        join(&filled.pieces, &filled.shapes),
-        join(&filled.spokes, &filled.spoke_shapes),
-    )
-}
-
 /// Group the pieces into sheets of touching copper and return the sheets no
 /// spoke reaches, each as one representative rectangle.
 fn unconnected_islands(pieces: &[Rect], spokes: &[Rect]) -> Vec<Rect> {
@@ -184,73 +162,33 @@ fn islands<T>(
     pieces: &[T],
     spokes: &[T],
     touches: impl Fn(&T, &T) -> bool,
-    representative: impl Fn(&T) -> Rect,
+    bounds: impl Fn(&T) -> Rect,
 ) -> Vec<Rect> {
-    let mut parent: Vec<usize> = (0..pieces.len()).collect();
-
-    fn find(parent: &mut [usize], index: usize) -> usize {
-        let mut root = index;
-        while parent[root] != root {
-            root = parent[root];
-        }
-        let mut walk = index;
-        while parent[walk] != root {
-            let next = parent[walk];
-            parent[walk] = root;
-            walk = next;
-        }
-        root
-    }
-
-    for i in 0..pieces.len() {
-        for j in (i + 1)..pieces.len() {
-            if touches(&pieces[i], &pieces[j]) {
-                let (a, b) = (find(&mut parent, i), find(&mut parent, j));
-                if a != b {
-                    parent[a] = b;
-                }
-            }
-        }
-    }
-
     // A spoke joins the pad to the plane, so the sheet it lands on is
-    // connected. A spoke crossing several sheets joins them to each other too.
-    let mut connected = vec![false; pieces.len()];
-    for spoke in spokes {
-        let mut reached: Vec<usize> = Vec::new();
-        for (index, piece) in pieces.iter().enumerate() {
-            if touches(spoke, piece) {
-                reached.push(find(&mut parent, index));
-            }
-        }
-        for root in &reached {
-            connected[*root] = true;
-        }
-        if let Some(first) = reached.first() {
-            for root in &reached[1..] {
-                let (a, b) = (find(&mut parent, *first), find(&mut parent, *root));
-                if a != b {
-                    parent[a] = b;
-                    connected[b] = true;
-                }
-            }
-        }
+    // connected, and a spoke crossing several sheets joins them to each other.
+    // The spokes stand after the pieces, so the lowest index of a sheet is a
+    // piece wherever the sheet has one.
+    let shape = |index: usize| {
+        pieces
+            .get(index)
+            .unwrap_or_else(|| &spokes[index - pieces.len()])
+    };
+    let sheet_of = super::sheets::joined(
+        pieces.len() + spokes.len(),
+        |index| {
+            let b = bounds(shape(index));
+            AABB::from_corners([b.min.x.0, b.min.y.0], [b.max.x.0, b.max.y.0])
+        },
+        |i, j| touches(shape(i), shape(j)),
+    );
+    let mut connected = vec![false; pieces.len() + spokes.len()];
+    for sheet in &sheet_of[pieces.len()..] {
+        connected[*sheet] = true;
     }
-
-    let mut reported: Vec<usize> = Vec::new();
-    let mut found = Vec::new();
-    for index in 0..pieces.len() {
-        let root = find(&mut parent, index);
-        if connected[root] || connected[index] {
-            continue;
-        }
-        if reported.contains(&root) {
-            continue;
-        }
-        reported.push(root);
-        found.push(representative(&pieces[index]));
-    }
-    found
+    (0..pieces.len())
+        .filter(|index| sheet_of[*index] == *index && !connected[*index])
+        .map(|index| bounds(&pieces[index]))
+        .collect()
 }
 
 /// Whether two rectangles share any copper, edges included.
