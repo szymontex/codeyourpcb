@@ -1,0 +1,50 @@
+// pour-fill.cypcb - a pour that states how it is filled.
+//
+// A pour is filled by the figures of the fab profile unless it states its
+// own, one figure a word:
+//
+//   clearance 0.4mm              what it keeps from copper of another net
+//   min_width 0.2mm              copper narrower than this is not poured
+//   thermal 0.4mm spoke 0.3mm    the gap round a pad of its net, the spokes
+//   pads spokes                  how it joins the pads of its own net
+//   islands removed              a piece no copper of its net reaches goes
+//
+// These are the figures a KiCad zone states, and `cypcb from-kicad` writes
+// them for every pour it reads, so a board saved from KiCad is filled after
+// it is read back the way KiCad filled it. The header's pads are round, and
+// the spokes of a pour that states its fill leave a round pad at 45 degrees,
+// as KiCad lays them.
+//
+// Check it with:
+//   cypcb check examples/pour-fill.cypcb
+//
+// It reports 1 unconnected pin and exits 1: the header's first pin is on no
+// net, on purpose, so the pour has one pad to join and one to keep clear of.
+
+version 1
+
+board pour_fill {
+    size 30mm x 20mm
+    layers 2
+    fab jlcpcb
+}
+
+component J1 connector "PIN-HDR-1x2" {
+    value "GND"
+    at 15mm, 10mm
+}
+
+net GND {
+    J1.2
+}
+
+zone GND {
+    bounds 3mm, 3mm to 27mm, 17mm
+    layer top
+    net GND
+    clearance 0.4mm
+    min_width 0.2mm
+    thermal 0.4mm spoke 0.3mm
+    pads spokes
+    islands removed
+}

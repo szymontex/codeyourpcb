@@ -103,11 +103,10 @@ impl Sheet {
 
 /// How a pour is filled: as its file says, or by the figures of the house.
 fn fill_of(world: &BoardWorld, pour: Entity, rules: &DesignRules) -> PourFill {
-    world
-        .ecs()
-        .get::<PourFill>(pour)
-        .copied()
-        .unwrap_or(PourFill {
+    cypcb_world::copper::fill_of(
+        world,
+        pour,
+        PourFill {
             clearance: rules.min_copper_pour_clearance,
             min_width: rules.min_trace_width,
             thermal_gap: rules.thermal_relief_gap,
@@ -115,7 +114,8 @@ fn fill_of(world: &BoardWorld, pour: Entity, rules: &DesignRules) -> PourFill {
             joins: PourJoins::Spokes,
             spokes: SpokesRun::ByTheBoard,
             islands: cypcb_world::components::Islands::Kept,
-        })
+        },
+    )
 }
 
 /// The sheets of copper each net has in its pours.

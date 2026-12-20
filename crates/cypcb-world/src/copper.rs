@@ -18,7 +18,8 @@ use cypcb_core::{Nm, Point, Rect};
 
 use crate::components::trace::{Trace, Via};
 use crate::components::zone::{
-    Hatch, Islands, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
+    Hatch, Islands, PadsJoinedBy, PourFill, PourJoins, PourPriority, PourStated, SpokesRun, Zone,
+    ZoneOutline,
 };
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
 use crate::footprint::{FootprintLibrary, PadDef};
@@ -565,6 +566,17 @@ fn fill_ring_joined(
 /// by `house` where it does not. The Gerber, the handoff document, `pour-island`
 /// and the screen make the copper of a pour by this; the least width is not
 /// taken out here.
+/// How a pour is filled: as its KiCad zone says, as its `.cypcb` says over the
+/// figures of `house`, or by `house`.
+pub fn fill_of(world: &BoardWorld, pour: Entity, house: PourFill) -> PourFill {
+    let ecs = world.ecs();
+    if let Some(fill) = ecs.get::<PourFill>(pour) {
+        return *fill;
+    }
+    ecs.get::<PourStated>(pour)
+        .map_or(house, |stated| stated.over(house))
+}
+
 pub fn fill_pour(
     world: &mut BoardWorld,
     library: &FootprintLibrary,
@@ -573,27 +585,34 @@ pub fn fill_pour(
     (zone, outline, hatch): (&Zone, Option<&ZoneOutline>, Option<Hatch>),
     house: &PourOptions,
 ) -> FilledPour {
-    let stated = world.ecs().get::<PourFill>(pour).copied();
-    let (options, joins) = match stated {
-        Some(fill) => (
-            PourOptions {
-                clearance: fill.clearance,
-                thermal_gap: fill.thermal_gap,
-                spoke_width: fill.spoke_width,
-                ..*house
-            },
-            (fill.joins, fill.spokes),
-        ),
-        None => (*house, (PourJoins::Spokes, SpokesRun::ByTheBoard)),
+    let fill = fill_of(
+        world,
+        pour,
+        PourFill {
+            clearance: house.clearance,
+            min_width: Nm::ZERO,
+            thermal_gap: house.thermal_gap,
+            spoke_width: house.spoke_width,
+            joins: PourJoins::Spokes,
+            spokes: SpokesRun::ByTheBoard,
+            islands: Islands::Kept,
+        },
+    );
+    let options = PourOptions {
+        clearance: fill.clearance,
+        thermal_gap: fill.thermal_gap,
+        spoke_width: fill.spoke_width,
+        ..*house
     };
+    let joins = (fill.joins, fill.spokes);
     let filled = match outline {
         Some(outline) => fill_ring_joined(world, library, layer, (zone, outline), &options, joins),
         None => fill_box_joined(world, library, layer, (zone, hatch), &options, joins),
     };
-    let least = match stated.map(|fill| fill.islands) {
-        None | Some(Islands::Kept) => return filled,
-        Some(Islands::Removed) => None,
-        Some(Islands::RemovedBelow(area)) => Some(i128::from(area) * 1_000_000),
+    let least = match fill.islands {
+        Islands::Kept => return filled,
+        Islands::Removed => None,
+        Islands::RemovedBelow(area) => Some(i128::from(area) * 1_000_000),
     };
     without_islands(world, library, layer, zone.net, filled, least)
 }

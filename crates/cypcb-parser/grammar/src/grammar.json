@@ -2642,6 +2642,26 @@
         {
           "type": "SYMBOL",
           "name": "zone_priority"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_clearance"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_min_width"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_thermal"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_pads"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "zone_islands"
         }
       ]
     },
@@ -2659,6 +2679,151 @@
             "type": "SYMBOL",
             "name": "number"
           }
+        }
+      ]
+    },
+    "zone_clearance": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "clearance"
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        }
+      ]
+    },
+    "zone_min_width": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "min_width"
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        }
+      ]
+    },
+    "zone_thermal": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "thermal"
+        },
+        {
+          "type": "FIELD",
+          "name": "gap",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "spoke"
+        },
+        {
+          "type": "FIELD",
+          "name": "spoke",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        }
+      ]
+    },
+    "zone_pads": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "pads"
+        },
+        {
+          "type": "FIELD",
+          "name": "join",
+          "content": {
+            "type": "CHOICE",
+            "members": [
+              {
+                "type": "STRING",
+                "value": "spokes"
+              },
+              {
+                "type": "STRING",
+                "value": "spokes_on_drilled"
+              },
+              {
+                "type": "STRING",
+                "value": "solid"
+              },
+              {
+                "type": "STRING",
+                "value": "none"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "zone_islands": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "islands"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "keep",
+              "content": {
+                "type": "CHOICE",
+                "members": [
+                  {
+                    "type": "STRING",
+                    "value": "kept"
+                  },
+                  {
+                    "type": "STRING",
+                    "value": "removed"
+                  }
+                ]
+              }
+            },
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "STRING",
+                  "value": "below"
+                },
+                {
+                  "type": "FIELD",
+                  "name": "area",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "number"
+                  }
+                }
+              ]
+            }
+          ]
         }
       ]
     },

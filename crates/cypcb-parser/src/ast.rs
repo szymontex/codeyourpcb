@@ -1174,8 +1174,91 @@ pub struct ZoneDef {
     /// The higher one, as in KiCad. `None` is a pour that states none, which
     /// is priority 0.
     pub priority: Option<u32>,
+    /// How the pour is filled, word by word: `clearance 0.5mm`.
+    pub fill: PourFillDef,
     /// Source span.
     pub span: Span,
+}
+
+/// How a pour says it is filled: `clearance 0.5mm`, `min_width 0.25mm`,
+/// `thermal 0.5mm spoke 0.5mm`, `pads spokes` and `islands removed`.
+///
+/// Each word is one figure, and a figure the pour does not state is the one
+/// of the house. These are the figures a KiCad zone states, so a board read
+/// from KiCad and saved keeps them.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PourFillDef {
+    /// What the pour keeps from copper of another net.
+    pub clearance: Option<Dimension>,
+    /// Copper narrower than this is not poured.
+    pub min_width: Option<Dimension>,
+    /// The gap round a pad of its own net, and the width of the spokes across
+    /// it.
+    pub thermal: Option<(Dimension, Dimension)>,
+    /// How its own pads are joined to it.
+    pub pads: Option<PadsJoin>,
+    /// What becomes of a piece of it no copper of its net reaches.
+    pub islands: Option<IslandsDef>,
+}
+
+impl PourFillDef {
+    /// Whether the pour states any figure of its fill.
+    pub fn is_stated(&self) -> bool {
+        self.clearance.is_some()
+            || self.min_width.is_some()
+            || self.thermal.is_some()
+            || self.pads.is_some()
+            || self.islands.is_some()
+    }
+}
+
+/// `pads spokes`, `pads spokes_on_drilled`, `pads solid` or `pads none`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub enum PadsJoin {
+    /// By spokes across the thermal gap.
+    Spokes,
+    /// Drilled pads by spokes, the others by solid copper.
+    SpokesOnDrilled,
+    /// By solid copper.
+    Solid,
+    /// Not at all.
+    None,
+}
+
+impl PadsJoin {
+    /// The word for it after `pads`.
+    pub fn word(self) -> &'static str {
+        match self {
+            PadsJoin::Spokes => "spokes",
+            PadsJoin::SpokesOnDrilled => "spokes_on_drilled",
+            PadsJoin::Solid => "solid",
+            PadsJoin::None => "none",
+        }
+    }
+
+    /// The one `word` gives.
+    pub fn from_word(word: &str) -> Option<Self> {
+        [
+            PadsJoin::Spokes,
+            PadsJoin::SpokesOnDrilled,
+            PadsJoin::Solid,
+            PadsJoin::None,
+        ]
+        .into_iter()
+        .find(|join| join.word() == word)
+    }
+}
+
+/// `islands kept`, `islands removed` or `islands below 10`: what becomes of a
+/// piece of a pour no copper of its net reaches.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub enum IslandsDef {
+    /// It stays, and `pour-island` reports it.
+    Kept,
+    /// It is taken out.
+    Removed,
+    /// It is taken out when it is smaller than this many square millimetres.
+    Below(f64),
 }
 
 /// `hatch 0.3mm pitch 1mm` on a pour.

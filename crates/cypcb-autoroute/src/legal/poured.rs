@@ -59,11 +59,10 @@ fn size_of(fill: &PourFill, clearance: i64) -> (i64, i64) {
 
 /// How the pour is filled: as its file says, or by the figures of the house.
 fn fill_of(world: &BoardWorld, pour: cypcb_world::Entity, house: &DesignConstraints) -> PourFill {
-    world
-        .ecs()
-        .get::<PourFill>(pour)
-        .copied()
-        .unwrap_or(PourFill {
+    cypcb_world::copper::fill_of(
+        world,
+        pour,
+        PourFill {
             clearance: house.min_copper_pour_clearance,
             min_width: house.min_trace_width,
             thermal_gap: house.thermal_relief_gap,
@@ -71,7 +70,8 @@ fn fill_of(world: &BoardWorld, pour: cypcb_world::Entity, house: &DesignConstrai
             joins: PourJoins::Spokes,
             spokes: SpokesRun::ByTheBoard,
             islands: cypcb_world::components::Islands::Kept,
-        })
+        },
+    )
 }
 
 /// How many canvases the pours of the board take at most.

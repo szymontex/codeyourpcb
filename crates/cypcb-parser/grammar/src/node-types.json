@@ -2846,6 +2846,22 @@
     }
   },
   {
+    "type": "zone_clearance",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "zone_definition",
     "named": true,
     "fields": {
@@ -2920,6 +2936,36 @@
     }
   },
   {
+    "type": "zone_islands",
+    "named": true,
+    "fields": {
+      "area": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      },
+      "keep": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "kept",
+            "named": false
+          },
+          {
+            "type": "removed",
+            "named": false
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "zone_layer",
     "named": true,
     "fields": {
@@ -2929,6 +2975,22 @@
         "types": [
           {
             "type": "layer_name",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "zone_min_width",
+    "named": true,
+    "fields": {
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
             "named": true
           }
         ]
@@ -2946,6 +3008,34 @@
           {
             "type": "net_name",
             "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "zone_pads",
+    "named": true,
+    "fields": {
+      "join": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "none",
+            "named": false
+          },
+          {
+            "type": "solid",
+            "named": false
+          },
+          {
+            "type": "spokes",
+            "named": false
+          },
+          {
+            "type": "spokes_on_drilled",
+            "named": false
           }
         ]
       }
@@ -2980,7 +3070,15 @@
           "named": true
         },
         {
+          "type": "zone_clearance",
+          "named": true
+        },
+        {
           "type": "zone_hatch",
+          "named": true
+        },
+        {
+          "type": "zone_islands",
           "named": true
         },
         {
@@ -2988,7 +3086,15 @@
           "named": true
         },
         {
+          "type": "zone_min_width",
+          "named": true
+        },
+        {
           "type": "zone_net",
+          "named": true
+        },
+        {
+          "type": "zone_pads",
           "named": true
         },
         {
@@ -3001,6 +3107,10 @@
         },
         {
           "type": "zone_stitch",
+          "named": true
+        },
+        {
+          "type": "zone_thermal",
           "named": true
         }
       ]
@@ -3027,6 +3137,32 @@
     "named": true,
     "fields": {
       "pitch": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "zone_thermal",
+    "named": true,
+    "fields": {
+      "gap": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      },
+      "spoke": {
         "multiple": false,
         "required": true,
         "types": [
@@ -3188,6 +3324,10 @@
   },
   {
     "type": "because",
+    "named": false
+  },
+  {
+    "type": "below",
     "named": false
   },
   {
@@ -3412,6 +3552,10 @@
     "named": false
   },
   {
+    "type": "islands",
+    "named": false
+  },
+  {
     "type": "kHz",
     "named": false
   },
@@ -3421,6 +3565,10 @@
   },
   {
     "type": "keepout",
+    "named": false
+  },
+  {
+    "type": "kept",
     "named": false
   },
   {
@@ -3489,6 +3637,10 @@
     "named": false
   },
   {
+    "type": "min_width",
+    "named": false
+  },
+  {
     "type": "mm",
     "named": false
   },
@@ -3518,6 +3670,10 @@
   },
   {
     "type": "nm",
+    "named": false
+  },
+  {
+    "type": "none",
     "named": false
   },
   {
@@ -3613,6 +3769,10 @@
     "named": false
   },
   {
+    "type": "removed",
+    "named": false
+  },
+  {
     "type": "resistor",
     "named": false
   },
@@ -3641,7 +3801,23 @@
     "named": false
   },
   {
+    "type": "solid",
+    "named": false
+  },
+  {
     "type": "spec",
+    "named": false
+  },
+  {
+    "type": "spoke",
+    "named": false
+  },
+  {
+    "type": "spokes",
+    "named": false
+  },
+  {
+    "type": "spokes_on_drilled",
     "named": false
   },
   {
@@ -3670,6 +3846,10 @@
   },
   {
     "type": "text",
+    "named": false
+  },
+  {
+    "type": "thermal",
     "named": false
   },
   {

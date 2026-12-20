@@ -779,6 +779,7 @@ fn zone_as_dsl(
     radius: Option<cypcb_core::Nm>,
     hatch: Option<crate::components::Hatch>,
     priority: Option<crate::components::PourPriority>,
+    fill: Option<crate::components::PourStated>,
     net_names: &std::collections::HashMap<u32, String>,
 ) -> String {
     use crate::components::zone::ZoneKind;
@@ -855,6 +856,47 @@ fn zone_as_dsl(
             format_mm(hatch.width.to_mm()),
             format_mm(hatch.pitch.to_mm())
         );
+    }
+    // How it is filled, each figure the pour states and none it leaves to the
+    // house: a pour read from KiCad states them all, and a save that dropped
+    // them would fill it by other figures when it is read back.
+    if let Some(fill) = fill {
+        use crate::components::{Islands, PourJoins};
+        if let Some(clearance) = fill.clearance {
+            let _ = writeln!(out, "    clearance {}mm", format_mm(clearance.to_mm()));
+        }
+        if let Some(width) = fill.min_width {
+            let _ = writeln!(out, "    min_width {}mm", format_mm(width.to_mm()));
+        }
+        if let Some((gap, spoke)) = fill.thermal {
+            let _ = writeln!(
+                out,
+                "    thermal {}mm spoke {}mm",
+                format_mm(gap.to_mm()),
+                format_mm(spoke.to_mm())
+            );
+        }
+        if let Some(joins) = fill.joins {
+            let word = match joins {
+                PourJoins::Spokes => "spokes",
+                PourJoins::SpokesToDrilled => "spokes_on_drilled",
+                PourJoins::Solid => "solid",
+                PourJoins::Nothing => "none",
+            };
+            let _ = writeln!(out, "    pads {word}");
+        }
+        match fill.islands {
+            Some(Islands::Kept) => {
+                let _ = writeln!(out, "    islands kept");
+            }
+            Some(Islands::Removed) => {
+                let _ = writeln!(out, "    islands removed");
+            }
+            Some(Islands::RemovedBelow(um2)) => {
+                let _ = writeln!(out, "    islands below {}", format_number(um2 as f64 / 1e6));
+            }
+            None => {}
+        }
     }
     let _ = writeln!(out, "}}");
     let _ = writeln!(out);
@@ -1285,6 +1327,7 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         Option<cypcb_core::Nm>,
         Option<crate::components::Hatch>,
         Option<crate::components::PourPriority>,
+        Option<crate::components::PourStated>,
     );
     // A zone that is a ring of corners is not here: the language has a
     // rectangle for a zone and no word for a polygon yet, and written as its
@@ -1302,9 +1345,11 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             Option<&crate::components::PourPriority>,
             Option<&crate::components::KeepoutKinds>,
             Option<&crate::components::ZoneOutline>,
+            Option<&crate::components::PourFill>,
+            Option<&crate::components::PourStated>,
         )>(ecs)
         .into_iter()
-        .filter(|(zone, _, _, _, _, kinds, outline)| {
+        .filter(|(zone, _, _, _, _, kinds, outline, _, _)| {
             outlined_zones += usize::from(outline.is_some());
             if outline.is_none() && zone.is_keepout() {
                 partial_keepouts +=
@@ -1312,15 +1357,19 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             }
             outline.is_none()
         })
-        .map(|(zone, pitch, radius, hatch, priority, _, _)| {
-            (
-                zone.clone(),
-                pitch.map(|p| p.0),
-                radius.map(|r| r.0),
-                hatch.copied(),
-                priority.copied(),
-            )
-        })
+        .map(
+            |(zone, pitch, radius, hatch, priority, _, _, fill, stated)| {
+                (
+                    zone.clone(),
+                    pitch.map(|p| p.0),
+                    radius.map(|r| r.0),
+                    hatch.copied(),
+                    priority.copied(),
+                    fill.map(|fill| crate::components::PourStated::all_of(*fill))
+                        .or(stated.copied()),
+                )
+            },
+        )
         .collect()
     };
 
@@ -1825,9 +1874,9 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     // takes bounds, a layer and a net, and `sync_zone` reads all three. A board
     // imported from KiCad with a ground plane lost that plane on its first save
     // through the editor, under a note claiming the loss was unavoidable.
-    for (zone, stitch, radius, hatch, priority) in &zones {
+    for (zone, stitch, radius, hatch, priority, fill) in &zones {
         out.push_str(&zone_as_dsl(
-            zone, *stitch, *radius, *hatch, *priority, &net_names,
+            zone, *stitch, *radius, *hatch, *priority, *fill, &net_names,
         ));
     }
     let unnamed_layers = zones
