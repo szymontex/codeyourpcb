@@ -18,11 +18,12 @@ use cypcb_core::{Nm, Point, Rect};
 
 use crate::components::trace::{Trace, Via};
 use crate::components::zone::{
-    Hatch, PadsJoinedBy, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
+    Hatch, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
 };
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
 use crate::footprint::{FootprintLibrary, PadDef};
 use crate::world::BoardWorld;
+use bevy_ecs::entity::Entity;
 
 /// The copper one pour becomes, as the rectangles that get made.
 ///
@@ -557,6 +558,36 @@ fn fill_ring_joined(
         shapes,
         spoke_shapes,
         ..FilledPour::default()
+    }
+}
+
+/// Fill one pour by the figures its own file states, where it states them, and
+/// by `house` where it does not. The Gerber, the handoff document, `pour-island`
+/// and the screen make the copper of a pour by this; the least width is not
+/// taken out here.
+pub fn fill_pour(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    pour: Entity,
+    (zone, outline, hatch): (&Zone, Option<&ZoneOutline>, Option<Hatch>),
+    house: &PourOptions,
+) -> FilledPour {
+    let (options, joins) = match world.ecs().get::<PourFill>(pour).copied() {
+        Some(fill) => (
+            PourOptions {
+                clearance: fill.clearance,
+                thermal_gap: fill.thermal_gap,
+                spoke_width: fill.spoke_width,
+                ..*house
+            },
+            (fill.joins, fill.spokes),
+        ),
+        None => (*house, (PourJoins::Spokes, SpokesRun::ByTheBoard)),
+    };
+    match outline {
+        Some(outline) => fill_ring_joined(world, library, layer, (zone, outline), &options, joins),
+        None => fill_box_joined(world, library, layer, (zone, hatch), &options, joins),
     }
 }
 

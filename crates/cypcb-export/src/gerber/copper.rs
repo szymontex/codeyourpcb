@@ -345,7 +345,14 @@ fn export_pours(
             .ecs()
             .get::<cypcb_world::components::Hatch>(entity)
             .copied();
-        let filled = cypcb_world::copper::fill_zone(world, library, layer, &zone, hatch, options);
+        let filled = cypcb_world::copper::fill_pour(
+            world,
+            library,
+            layer,
+            entity,
+            (&zone, None, hatch),
+            options,
+        );
         for piece in filled.all() {
             emit_region(*piece, output, format);
         }
@@ -356,9 +363,14 @@ fn export_pours(
     }
 
     // The pours drawn as a polygon, as the convex pieces the filler laid down.
-    for (_, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
-        let filled = cypcb_world::copper::fill_outlined_zone(
-            world, library, layer, &zone, &outline, options,
+    for (entity, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
+        let filled = cypcb_world::copper::fill_pour(
+            world,
+            library,
+            layer,
+            entity,
+            (&zone, Some(&outline), None),
+            options,
         );
         for shape in filled.all_shapes() {
             emit_polygon(shape, output, format);

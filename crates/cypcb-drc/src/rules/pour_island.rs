@@ -94,8 +94,14 @@ impl DrcRule for PourIslandRule {
                     .ecs()
                     .get::<cypcb_world::components::Hatch>(entity)
                     .copied();
-                let filled =
-                    cypcb_world::copper::fill_zone(world, &library, layer, &zone, hatch, &options);
+                let filled = cypcb_world::copper::fill_pour(
+                    world,
+                    &library,
+                    layer,
+                    entity,
+                    (&zone, None, hatch),
+                    &options,
+                );
                 //
                 // A pour cut at a slant, or held to a board edge that is not
                 // square to the axes, comes back as convex pieces, and the
@@ -122,8 +128,13 @@ impl DrcRule for PourIslandRule {
         // The pours drawn as a polygon.
         for &layer in &layers {
             for (entity, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
-                let filled = cypcb_world::copper::fill_outlined_zone(
-                    world, &library, layer, &zone, &outline, &options,
+                let filled = cypcb_world::copper::fill_pour(
+                    world,
+                    &library,
+                    layer,
+                    entity,
+                    (&zone, Some(&outline), None),
+                    &options,
                 );
                 if filled.shapes.is_empty() {
                     continue;

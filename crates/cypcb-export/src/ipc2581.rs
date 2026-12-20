@@ -795,7 +795,14 @@ pub fn export_ipc2581_with(
                 .ecs()
                 .get::<cypcb_world::components::Hatch>(entity)
                 .copied();
-            let filled = cypcb_world::copper::fill_zone(world, library, layer, &zone, hatch, pour);
+            let filled = cypcb_world::copper::fill_pour(
+                world,
+                library,
+                layer,
+                entity,
+                (&zone, None, hatch),
+                pour,
+            );
             let pieces: Vec<cypcb_core::Rect> = filled.all().copied().collect();
             if pieces.is_empty() && filled.shapes.is_empty() && filled.spoke_shapes.is_empty() {
                 continue;
@@ -846,9 +853,14 @@ pub fn export_ipc2581_with(
 
         // The pours drawn as a polygon, as the convex pieces the filler laid
         // down: the same copper as a rectangle's, cut from the ring.
-        for (_, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
-            let filled = cypcb_world::copper::fill_outlined_zone(
-                world, library, layer, &zone, &outline, pour,
+        for (entity, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
+            let filled = cypcb_world::copper::fill_pour(
+                world,
+                library,
+                layer,
+                entity,
+                (&zone, Some(&outline), None),
+                pour,
             );
             if filled.shapes.is_empty() && filled.spoke_shapes.is_empty() {
                 continue;
