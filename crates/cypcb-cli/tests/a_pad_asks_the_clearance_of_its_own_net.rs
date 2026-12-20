@@ -202,3 +202,86 @@ net D {
          nearer pair, which clears its own floor:\n{said}"
     );
 }
+
+#[test]
+fn a_via_between_two_pads_is_measured_at_the_one_that_asks_more() {
+    // `U3` has a pad on `HV2`, which asks 1mm, 0.5mm left of the via's edge,
+    // and a pad on `SIG2` 0.2mm right of it. The nearer pad clears the floor.
+    let said = check(
+        "via-between",
+        &board(
+            r#"
+footprint NEAR {
+    pad 1 rect at -1.3mm, 0mm size 1mm x 1mm
+    pad 2 rect at 1mm, 0mm size 1mm x 1mm
+}
+
+component U3 generic "NEAR" {
+    at 15mm, 25mm
+}
+
+net HV2 [clearance 1mm] {
+    U3.1
+}
+
+net SIG2 {
+    U3.2
+}
+
+net C {
+}
+
+trace C {
+    via 15mm,25mm drill 0.3mm
+}
+"#,
+        ),
+    );
+    let rows: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains("U3") && line.contains("Clearance violation"))
+        .collect();
+    assert_eq!(rows.len(), 1, "one pad is too near the via:\n{said}");
+    assert!(
+        rows[0].contains("0.50mm actual, 1.00mm required"),
+        "the row is the `HV2` pad, 0.5mm away, and not the nearer one:\n{said}"
+    );
+}
+
+#[test]
+fn a_teardrop_is_held_to_what_the_pad_beside_it_asks() {
+    // A round pad on `C` 1.2mm above the `HV` pad, its track running right
+    // from it. The teardrop where they meet comes 0.8mm from the `HV` pad.
+    let source = board(
+        r#"
+footprint DOT {
+    pad 1 circle at 0mm, 0mm size 1mm x 1mm
+}
+
+component P1 generic "DOT" {
+    at 9mm, 16.7mm
+}
+
+net C {
+    P1.1
+}
+
+trace C {
+    layer Top
+    width 0.2mm
+    path 9mm, 16.7mm -> 25mm, 16.7mm
+}
+"#,
+    )
+    .replacen("    layers 2\n", "    layers 2\n    teardrops\n", 1);
+    let said = check("teardrop", &source);
+    let rows: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains("teardrop 'C' ↔ U1"))
+        .collect();
+    assert_eq!(rows.len(), 1, "the teardrop is too near the `HV` pad:\n{said}");
+    assert!(
+        rows[0].contains("0.80mm actual, 1.00mm required"),
+        "the `HV` pad asks for its 1mm against the teardrop:\n{said}"
+    );
+}
