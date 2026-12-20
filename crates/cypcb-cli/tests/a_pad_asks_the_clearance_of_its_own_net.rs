@@ -126,6 +126,19 @@ fn a_track_beside_a_pad_of_a_net_that_states_nothing_is_held_to_the_floor() {
 }
 
 #[test]
+fn a_row_beside_a_pad_says_what_that_pad_asks() {
+    // 0.05mm from the `SIG` pad: inside the floor, and the row names the
+    // floor, not the 1mm of the part's other pad.
+    let said = check("floor", &board(&track_at("20.65mm", "")));
+    let rows = rows_at_u1(&said);
+    assert_eq!(rows.len(), 1, "one place breaks the floor:\n{said}");
+    assert!(
+        rows[0].contains("0.05mm actual, 0.13mm required"),
+        "the row says what the two nets there ask:\n{said}"
+    );
+}
+
+#[test]
 fn a_track_beside_the_pad_of_the_net_that_states_a_clearance_is_held_to_it() {
     // The same track, the same 0.3mm, beside the `HV` pad.
     let said = check("loud", &board(&track_at("10.9mm", "")));
