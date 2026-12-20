@@ -30,7 +30,8 @@ use cypcb_core::{Nm, Point, Rect};
 use crate::frame;
 use cypcb_router::types::{RouteSegment, RoutingResult, RoutingStatus, ViaPlacement};
 use cypcb_world::components::zone::{
-    KeepoutKind, KeepoutKinds, PourFill, PourJoins, PourPriority, Zone, ZoneOutline,
+    KeepoutKind, KeepoutKinds, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun, Zone,
+    ZoneOutline,
 };
 use cypcb_world::components::{
     ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
@@ -1459,6 +1460,8 @@ fn parse_footprint(
     // the one place in the codebase where the side is data rather than a guess
     // from where the copper is.
     let mut side = Side::Top;
+    // How a pour joins those of its pads that do not say it themselves.
+    let mut joined_by = None;
 
     let children = if elements.is_empty() {
         &[][..]
@@ -1513,6 +1516,7 @@ fn parse_footprint(
                         }
                     }
                 }
+                "zone_connect" => joined_by = zone_connect(child),
                 "pad" => {
                     if let Ok(list) = child.list() {
                         if let Some(pad) = parse_pad(&list[1..], kicad_net_map)? {
@@ -1658,8 +1662,25 @@ fn parse_footprint(
         net_connections,
     );
     world.ecs_mut().entity_mut(entity).insert(side);
+    let stated: Vec<Option<PourJoins>> = pads.iter().map(|p| p.joined_by.or(joined_by)).collect();
+    if stated.iter().any(Option::is_some) {
+        let stated = PadsJoinedBy(stated);
+        world.ecs_mut().entity_mut(entity).insert(stated);
+    }
 
     Ok(())
+}
+
+/// `(zone_connect n)` of a pad or of a footprint: how a pour is to join it,
+/// whatever the zone says.
+fn zone_connect(element: &Sexp) -> Option<PourJoins> {
+    match element.list().ok()?.get(1).and_then(get_f64)? as i64 {
+        0 => Some(PourJoins::Nothing),
+        1 => Some(PourJoins::Spokes),
+        2 => Some(PourJoins::Solid),
+        3 => Some(PourJoins::SpokesToDrilled),
+        _ => None,
+    }
 }
 
 /// Give pads that share a number and not a net a name each.
@@ -1716,6 +1737,8 @@ pub(crate) struct ParsedPad {
     /// copper is `at` plus this turned by the pad's angle (`PAD::ShapePos`,
     /// `pcbnew/pad.cpp`; KiCad master, read 2026-10-11).
     pub(crate) shape_offset: Option<Point>,
+    /// How the pad says a pour is to join it, when it says.
+    pub(crate) joined_by: Option<PourJoins>,
 }
 
 impl ParsedPad {
@@ -1858,6 +1881,7 @@ pub(crate) fn parse_pad(
     let mut layers: Vec<Layer> = Vec::new();
     let mut net_id: Option<NetId> = None;
     let mut mask_margin: Option<Nm> = None;
+    let mut joined_by = None;
     let mut angle = Rotation::ZERO;
     let mut shape_offset: Option<Point> = None;
 
@@ -1946,6 +1970,7 @@ pub(crate) fn parse_pad(
                 "net" => {
                     net_id = kicad_net_map.resolve(prop);
                 }
+                "zone_connect" => joined_by = zone_connect(prop),
                 // How far this pad's mask opening runs past its copper, when
                 // the pad states its own instead of taking the board's. KiCad
                 // writes `(solder_mask_margin 0.1016)` - 4 mil - and a
@@ -2002,6 +2027,7 @@ pub(crate) fn parse_pad(
         approximated_from,
         angle,
         shape_offset,
+        joined_by,
     }))
 }
 
@@ -2270,7 +2296,8 @@ fn pour_priority(elem: &Sexp) -> Option<PourPriority> {
 }
 
 /// What a zone says of its own fill: `(connect_pads KIND (clearance C))`,
-/// `(min_thickness W)` and the `(thermal_gap G)` of its `(fill ...)`.
+/// `(min_thickness W)`, and the `(thermal_gap G)` and
+/// `(thermal_bridge_width B)` of its `(fill ...)`.
 ///
 /// `None` when it states no clearance or no least width, and then the pour is
 /// filled by the figures of the house. A zone with no gap stated has no spokes
@@ -2300,7 +2327,13 @@ fn pour_fill(elem: &Sexp) -> Option<PourFill> {
         thermal_gap: node(list, "fill")
             .and_then(|fill| length(&fill, "thermal_gap"))
             .unwrap_or(Nm::ZERO),
+        // KiCad lays no spoke narrower than the zone's least width.
+        spoke_width: node(list, "fill")
+            .and_then(|fill| length(&fill, "thermal_bridge_width"))
+            .unwrap_or(Nm::ZERO)
+            .max(length(list, "min_thickness")?),
         joins,
+        spokes: SpokesRun::ByThePad,
     })
 }
 

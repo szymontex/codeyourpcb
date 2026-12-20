@@ -577,9 +577,7 @@ impl RouteCommand {
         world.rebuild_spatial_index_from_library(&library);
         // The file that is written keeps its zones, and KiCad fills them by
         // what they say and not by the figures of the house.
-        for (pour, fill) in &parsed.pour_fills {
-            world.ecs_mut().entity_mut(*pour).insert(*fill);
-        }
+        world.fill_pours_by(&parsed.pour_fills);
 
         // The copper the file carries stays as it is, and the router goes
         // round it. Read as the checker reads the written file

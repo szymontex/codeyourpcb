@@ -127,19 +127,22 @@ fn copper_area(gerber: &str) -> i128 {
 }
 
 /// What the ring holds after the pads of the board are taken out, grown by the
-/// clearance, as twice an area in nm2: the box round the board less what is
-/// left of it, for the pads that are inside the ring.
+/// clearance and round at the corners, as twice an area in nm2: the least and
+/// the most. The four outer corners of each pair of pads are round, and no pad
+/// has more than four; one drawn 0.02 mm too wide keeps 0.7 of what a round one
+/// does.
 fn expected(
     world: &mut BoardWorld,
     library: &FootprintLibrary,
     gnd: cypcb_world::NetId,
     ring: &ZoneOutline,
-) -> i128 {
+) -> std::ops::RangeInclusive<i128> {
     let (obstacles, _) = copper_on_layer(world, library, Layer::TopCopper, Some(gnd));
     let holes: Vec<Rect> = obstacles
         .iter()
         .map(|o| pour::grown(*o, Nm::from_mm(CLEARANCE_MM)))
         .collect();
+    assert_eq!(holes.len(), 4, "two pads of two parts");
     let around = Rect::new(p(0.0, 0.0), p(40.0, 30.0));
     let left: i128 = pour::fill(around, &holes, Nm::ZERO)
         .iter()
@@ -154,15 +157,19 @@ fn expected(
             );
         }
     }
-    twice_area(ring.corners()) - 2 * (pour::area(around) - left)
+    let square = twice_area(ring.corners()) - 2 * (pour::area(around) - left);
+    let radius = Nm::from_mm(CLEARANCE_MM).0 as f64;
+    let corner = 2.0 * (1.0 - std::f64::consts::PI / 4.0) * radius * radius;
+    square + (8.0 * 0.7 * corner) as i128..=square + (16.0 * corner) as i128
 }
 
 #[test]
-fn a_rectilinear_ring_is_exactly_the_ring_less_the_grown_pads() {
+fn a_rectilinear_ring_is_the_ring_less_the_grown_pads() {
     let (mut world, library, gnd) = board(l_ring());
     let want = expected(&mut world, &library, gnd, &l_ring());
     let gerber = top_copper(&mut world, &library);
-    assert_eq!(copper_area(&gerber), want, "to the nanometre");
+    let got = copper_area(&gerber);
+    assert!(want.contains(&got), "{got} is not in {want:?}");
 }
 
 #[test]
@@ -177,14 +184,13 @@ fn every_corner_in_the_file_is_in_the_ring_and_out_of_the_clearance() {
             for &corner in shape {
                 assert!(ring.contains(corner), "{corner:?} written outside the ring");
                 for o in &obstacles {
-                    let g = pour::grown(*o, Nm::from_mm(CLEARANCE_MM));
-                    let strictly_in = corner.x.0 > g.min.x.0
-                        && corner.x.0 < g.max.x.0
-                        && corner.y.0 > g.min.y.0
-                        && corner.y.0 < g.max.y.0;
+                    let off = |v: i64, low: i64, high: i64| (low - v).max(v - high).max(0) as f64;
+                    let x = off(corner.x.0, o.min.x.0, o.max.x.0);
+                    let y = off(corner.y.0, o.min.y.0, o.max.y.0);
+                    let gap = x.hypot(y);
                     assert!(
-                        !strictly_in,
-                        "{corner:?} written inside the clearance {g:?}"
+                        gap >= Nm::from_mm(CLEARANCE_MM).0 as f64,
+                        "{corner:?} written {gap} nm from {o:?}"
                     );
                 }
             }
@@ -198,17 +204,8 @@ fn a_slanted_ring_is_the_ring_less_the_grown_pads_within_the_rounding() {
     let want = expected(&mut world, &library, gnd, &slanted_ring());
     let gerber = top_copper(&mut world, &library);
     let got = copper_area(&gerber);
-    assert!(
-        got <= want,
-        "the rounding only ever removes copper: {got} > {want}"
-    );
-    // Each piece gives up less than its perimeter's width in nanometres: far
-    // below a part in a million of the plane.
-    assert!(
-        (want - got) * 1_000_000 < want,
-        "{} nm2 of {want} lost",
-        want - got
-    );
+    // What the rounding takes is far below what a corner may keep.
+    assert!(want.contains(&got), "{got} is not in {want:?}");
 }
 
 #[test]

@@ -12,11 +12,14 @@
 //! screen showed a plain rectangle and the fabricator got copper cut around
 //! every pad - the same board, disagreeing with itself.
 
+use crate::components::{place_pad, PadShape, Rotation};
 use cypcb_core::pour::{self, PourOptions};
 use cypcb_core::{Nm, Point, Rect};
 
 use crate::components::trace::{Trace, Via};
-use crate::components::zone::{Hatch, PourPriority, Zone, ZoneOutline};
+use crate::components::zone::{
+    Hatch, PadsJoinedBy, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
+};
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
 use crate::footprint::FootprintLibrary;
 use crate::world::BoardWorld;
@@ -428,25 +431,109 @@ pub fn fill_outlined_zone(
     outline: &ZoneOutline,
     options: &PourOptions,
 ) -> FilledPour {
+    let joins = (PourJoins::Spokes, SpokesRun::ByTheBoard);
+    fill_ring_joined(world, library, layer, (zone, outline), options, joins)
+}
+
+/// The centres of the discs of `least_width` that fit in the copper a pour has
+/// on a layer: two places of the pour are joined by copper no narrower than
+/// that when one sheet of these holds both.
+///
+/// A pour is not copper wherever its fill is wider than nothing. KiCad takes
+/// out what is narrower than the least width of the zone, and a fab cannot etch
+/// it, so a plane that hangs on a sliver is two planes. Spokes are in
+/// `spokes` and `spoke_shapes`, as in any fill.
+pub fn middle_of_fill(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    (zone, outline, hatch): (&Zone, Option<&ZoneOutline>, Option<Hatch>),
+    options: &PourOptions,
+    (joins, least_width): (PadJoins, Nm),
+) -> FilledPour {
     use cypcb_core::pour_shape;
 
-    let (Foreign { boxes, slanted }, own_pads) = copper_in_the_way(world, library, layer, zone.net);
-    let obstacles = boxes;
+    // A mesh is lines of its own width, and stays whole.
+    let half = match hatch {
+        Some(_) => 0,
+        None => least_width.0 / 2,
+    };
+    let more = |figure: Nm| Nm(figure.0 + half);
+    let options = PourOptions {
+        clearance: more(options.clearance),
+        edge_clearance: more(options.edge_clearance),
+        thermal_gap: more(options.thermal_gap),
+        spoke_width: Nm((options.spoke_width.0 - 2 * half).max(2)),
+    };
+    let mut filled = match outline {
+        Some(outline) => fill_ring_joined(world, library, layer, (zone, outline), &options, joins),
+        None => fill_box_joined(world, library, layer, (zone, hatch), &options, joins),
+    };
+    if half == 0 {
+        return filled;
+    }
+    let corners = outline.map_or_else(|| ring_of(zone.bounds), |o| o.corners().to_vec());
+    for (index, from) in corners.iter().enumerate() {
+        let to = corners[(index + 1) % corners.len()];
+        if from.x == to.x || from.y == to.y {
+            let strip = pour::grown(Rect::from_points(*from, to), Nm(half));
+            let cut = |rects: Vec<Rect>| -> Vec<Rect> {
+                let left = |rect| pour::fill(rect, &[strip], Nm::ZERO);
+                rects.into_iter().flat_map(left).collect()
+            };
+            filled.pieces = cut(filled.pieces);
+            filled.spokes = cut(filled.spokes);
+            filled.shapes = pour_shape::cut_pieces(filled.shapes, strip);
+            filled.spoke_shapes = pour_shape::cut_pieces(filled.spoke_shapes, strip);
+            continue;
+        }
+        let strip = pour_shape::cut_round(&[*from, to], Nm(half));
+        filled.shapes = pour_shape::cut_pieces_by(filled.shapes, &strip);
+        filled.spoke_shapes = pour_shape::cut_pieces_by(filled.spoke_shapes, &strip);
+    }
+    filled
+}
 
-    let mut shapes = pour_shape::fill_ring(outline.corners(), &obstacles, options.clearance);
+fn fill_ring_joined(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    (zone, outline): (&Zone, &ZoneOutline),
+    options: &PourOptions,
+    (joins, run): PadJoins,
+) -> FilledPour {
+    use cypcb_core::pour_shape;
+
+    let (foreign, own_pads) = copper_in_the_way(world, library, layer, zone.net);
+    let own_pads: Vec<OwnPad> = own_pads
+        .into_iter()
+        .filter(|pad| !pad.is_solid((joins, run)))
+        .collect();
+    let ring = pour_shape::convex_pieces(outline.corners());
+    let mut shapes = ring.clone();
     for pad in &own_pads {
-        shapes = pour_shape::cut_pieces(shapes, pour::grown(*pad, options.thermal_gap));
+        shapes = pour_shape::cut_pieces_by(shapes, &pad.copper.grown(options.thermal_gap));
     }
 
-    let ring = pour_shape::convex_pieces(outline.corners());
     let mut spoke_shapes = Vec::new();
-    for pad in &own_pads {
-        for spoke in pour::thermal_spokes(*pad, options) {
-            let inside: Vec<Vec<Point>> = ring
+    for pad in own_pads
+        .iter()
+        .filter(|pad| pad.joined_by((joins, run)) != PourJoins::Nothing)
+    {
+        if let Some(bars) = pad.slanted_spokes(run, options) {
+            let of_ring = |bar: &Vec<Point>| {
+                let inside = ring.iter();
+                let inside = inside.filter_map(|piece| pour_shape::intersect_convex(piece, bar));
+                inside.collect::<Vec<_>>()
+            };
+            spoke_shapes.extend(bars.iter().flat_map(of_ring));
+            continue;
+        }
+        for spoke in pour::thermal_spokes(pad.copper.bounds(), options) {
+            let inside = ring
                 .iter()
-                .filter_map(|piece| pour_shape::clip_to_rect(piece, spoke))
-                .collect();
-            spoke_shapes.extend(pour_shape::cut_all(inside, &obstacles, options.clearance));
+                .filter_map(|piece| pour_shape::clip_to_rect(piece, spoke));
+            spoke_shapes.extend(inside);
         }
     }
 
@@ -454,7 +541,7 @@ pub fn fill_outlined_zone(
     // before it, taken out of the plane and its bridges alike.
     let given_up = given_up(world, zone, Some(outline), options.clearance);
     let mut cuts = pour_cuts(world, layer);
-    cuts.extend(slanted.iter().filter_map(|s| s.grown(options.clearance)));
+    cuts.extend(foreign.grown(options.clearance));
     for cut in cuts.iter().chain(given_up.on(layer)) {
         shapes = pour_shape::cut_pieces_by(shapes, cut);
         spoke_shapes = pour_shape::cut_pieces_by(spoke_shapes, cut);
@@ -485,25 +572,32 @@ pub fn fill_zone(
     hatch: Option<Hatch>,
     options: &PourOptions,
 ) -> FilledPour {
-    let (Foreign { boxes, slanted }, own_pads) = copper_in_the_way(world, library, layer, zone.net);
-    let obstacles = boxes;
-    let slanted: Vec<Vec<Point>> = slanted
-        .iter()
-        .filter_map(|s| s.grown(options.clearance))
-        .collect();
+    let joins = (PourJoins::Spokes, SpokesRun::ByTheBoard);
+    fill_box_joined(world, library, layer, (zone, hatch), options, joins)
+}
 
+fn fill_box_joined(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    (zone, hatch): (&Zone, Option<Hatch>),
+    options: &PourOptions,
+    (joins, run): PadJoins,
+) -> FilledPour {
+    let (foreign, own_pads) = copper_in_the_way(world, library, layer, zone.net);
     // The clearance applies to the foreign copper only. A pad on the pour's own
     // net is cut with the thermal gap instead and then bridged, so the joint
     // can be soldered: solid copper carries heat away from a pin faster than an
     // iron can put it in.
-    let mut pieces = pour::fill(zone.bounds, &obstacles, options.clearance);
-    for pad in &own_pads {
-        let keepout = pour::grown(*pad, options.thermal_gap);
-        pieces = pieces
-            .into_iter()
-            .flat_map(|piece| pour::fill(piece, &[keepout], Nm::ZERO))
-            .collect();
-    }
+    let own_pads: Vec<OwnPad> = own_pads
+        .into_iter()
+        .filter(|pad| !pad.is_solid((joins, run)))
+        .collect();
+    let gaps: Vec<Vec<Point>> = own_pads
+        .iter()
+        .map(|pad| pad.copper.grown(options.thermal_gap))
+        .collect();
+    let mut pieces = vec![zone.bounds];
 
     // Put the spokes back, cut to the copper they are allowed to occupy.
     //
@@ -514,13 +608,24 @@ pub fn fill_zone(
     // obstacles the pour was cut against keeps the bridge inside the plane it
     // bridges to.
     let mut spokes = Vec::new();
-    for pad in &own_pads {
-        for spoke in pour::thermal_spokes(*pad, options) {
-            let Some(spoke) = pour::intersect(spoke, zone.bounds) else {
-                continue;
-            };
-            spokes.extend(pour::fill(spoke, &obstacles, options.clearance));
+    let mut slanted_spokes: Vec<Vec<Point>> = Vec::new();
+    for pad in own_pads
+        .iter()
+        .filter(|pad| pad.joined_by((joins, run)) != PourJoins::Nothing)
+    {
+        if let Some(bars) = pad.slanted_spokes(run, options) {
+            let inside = bars
+                .iter()
+                .filter_map(|bar| cypcb_core::pour_shape::clip_to_rect(bar, zone.bounds));
+            slanted_spokes.extend(inside);
+            continue;
         }
+        let bars = pour::thermal_spokes(pad.copper.bounds(), options);
+        spokes.extend(
+            bars.into_iter()
+                .map(|bar| hatch.map_or(bar, |hatch| to_the_mesh(bar, hatch)))
+                .filter_map(|bar| pour::intersect(bar, zone.bounds)),
+        );
     }
 
     // The rule areas that keep a pour out, and the ground of pours that come
@@ -530,7 +635,7 @@ pub fn fill_zone(
     let (square, slanted): (Vec<Vec<Point>>, Vec<Vec<Point>>) = pour_cuts(world, layer)
         .into_iter()
         .chain(given_up.on(layer).cloned())
-        .chain(slanted)
+        .chain(foreign.grown(options.clearance))
         .partition(|cut| as_rect(cut).is_some());
     for hole in square.iter().filter_map(|cut| as_rect(cut)) {
         pieces = pieces
@@ -541,6 +646,7 @@ pub fn fill_zone(
             .into_iter()
             .flat_map(|spoke| pour::fill(spoke, &[hole], Nm::ZERO))
             .collect();
+        slanted_spokes = cypcb_core::pour_shape::cut_pieces(slanted_spokes, hole);
     }
 
     // A mesh rather than a sheet, when the pour asked for one.
@@ -561,16 +667,21 @@ pub fn fill_zone(
     if let Some(hold) = BoardHold::of(world, options.edge_clearance) {
         (pieces, held_shapes) = hold.hold_rects(pieces);
         (spokes, held_spoke_shapes) = hold.hold_rects(spokes);
+        slanted_spokes = hold.hold_shapes(slanted_spokes);
     }
 
     // A rule area that is not square to the axes leaves copper that is not a
     // rectangle. The plane and its bridges then come back as the convex pieces
     // a polygon pour is made of, and the rectangles are empty.
-    if !slanted.is_empty() {
+    if !(slanted.is_empty() && gaps.is_empty()) {
         let mut shapes: Vec<Vec<Point>> = pieces.iter().copied().map(ring_of).collect();
         let mut spoke_shapes: Vec<Vec<Point>> = spokes.iter().copied().map(ring_of).collect();
         shapes.extend(held_shapes);
         spoke_shapes.extend(held_spoke_shapes);
+        spoke_shapes.extend(slanted_spokes);
+        for gap in &gaps {
+            shapes = cypcb_core::pour_shape::cut_pieces_by(shapes, gap);
+        }
         for cut in &slanted {
             shapes = cypcb_core::pour_shape::cut_pieces_by(shapes, cut);
             spoke_shapes = cypcb_core::pour_shape::cut_pieces_by(spoke_shapes, cut);
@@ -587,6 +698,30 @@ pub fn fill_zone(
         spokes,
         shapes: held_shapes,
         spoke_shapes: held_spoke_shapes,
+    }
+}
+
+/// A spoke run on to the far side of the next line of the mesh at each end.
+///
+/// The gap round a pad ends where it ends, and in a mesh that is as often a
+/// hole as a line: four spokes that stop there join the pad to nothing.
+fn to_the_mesh(bar: Rect, hatch: Hatch) -> Rect {
+    let (width, pitch) = (hatch.width.0, hatch.pitch.0);
+    if width <= 0 || pitch <= width {
+        return bar;
+    }
+    let back = |at: Nm| Nm(at.0.div_euclid(pitch) * pitch);
+    let on = |at: Nm| Nm(-((width - at.0).div_euclid(pitch)) * pitch + width);
+    if bar.max.x.0 - bar.min.x.0 >= bar.max.y.0 - bar.min.y.0 {
+        Rect::new(
+            Point::new(back(bar.min.x), bar.min.y),
+            Point::new(on(bar.max.x), bar.max.y),
+        )
+    } else {
+        Rect::new(
+            Point::new(bar.min.x, back(bar.min.y)),
+            Point::new(bar.max.x, on(bar.max.y)),
+        )
     }
 }
 
@@ -645,50 +780,93 @@ fn hatched(pieces: &[Rect], hatch: Hatch) -> Vec<Rect> {
 /// Copper of another net that a pour goes round.
 #[derive(Default)]
 struct Foreign {
-    /// What sits square to the axes, and what is round, as its box.
-    boxes: Vec<Rect>,
-    /// What does not. The box of a track at a slant is a square as long as the
-    /// track is: cut by that, a pour loses copper no track is near.
-    slanted: Vec<Slanted>,
+    /// The lands and the vias.
+    lands: Vec<Land>,
+    tracks: Vec<Track>,
+    /// The round ends of the tracks, one where two segments meet.
+    ends: Vec<Land>,
 }
 
-/// A rectangle at a slant: its middle line and what it is to either side of
-/// that line. A track runs past the ends of its line as far as to its sides,
-/// as the box of a straight one does.
-struct Slanted {
-    from: Point,
-    to: Point,
-    half_width: Nm,
-    past: Nm,
+impl Foreign {
+    /// What a pour keeping `gap` loses to it.
+    fn grown(&self, gap: Nm) -> Vec<Vec<Point>> {
+        let tracks = self.tracks.iter().filter_map(|track| track.grown(gap));
+        let round = self.lands.iter().chain(&self.ends);
+        tracks.chain(round.map(|land| land.grown(gap))).collect()
+    }
 }
 
-impl Slanted {
-    /// The rectangle with `gap` more on every side, or `None` when it has no
-    /// length.
-    fn grown(&self, gap: Nm) -> Option<Vec<Point>> {
-        let (dx, dy) = (
-            (self.to.x.0 - self.from.x.0) as f64,
-            (self.to.y.0 - self.from.y.0) as f64,
-        );
-        let length = dx.hypot(dy);
-        if length == 0.0 {
-            return None;
+/// Everything within a radius of the polygon its corners span: a disc has one
+/// corner and a slot two, and a rectangle has four and no radius.
+struct Land {
+    corners: Vec<Point>,
+    radius: Nm,
+}
+
+impl Land {
+    fn disc(centre: Point, radius: Nm) -> Self {
+        Land {
+            corners: vec![centre],
+            radius,
         }
-        let past = (self.past.0 + gap.0) as f64 / length;
-        let by = |p: Point, share: f64| {
-            let out = |v: f64| if v < 0.0 { v.floor() } else { v.ceil() } as i64;
-            Point::new(Nm(p.x.0 + out(dx * share)), Nm(p.y.0 + out(dy * share)))
+    }
+
+    /// A land of `size` and `shape` round `centre`, turned by `turn`.
+    fn of_pad(size: (Nm, Nm), shape: PadShape, centre: Point, turn: Rotation) -> Self {
+        let (half_w, half_h) = (size.0 .0 / 2, size.1 .0 / 2);
+        let short = half_w.min(half_h);
+        let radius = match shape {
+            PadShape::Circle | PadShape::Oblong => short,
+            PadShape::RoundRect { corner_ratio } => {
+                (2 * short * i64::from(corner_ratio) / 100).min(short)
+            }
+            _ => 0,
         };
-        cypcb_core::pour_shape::segment_band(
-            by(self.from, -past),
-            by(self.to, past),
-            Nm(self.half_width.0 + gap.0),
-        )
+        let (x, y) = (half_w - radius, half_h - radius);
+        let mut corners: Vec<Point> = [(-x, -y), (x, -y), (x, y), (-x, y)]
+            .map(|(x, y)| place_pad(centre, Point::new(Nm(x), Nm(y)), turn))
+            .to_vec();
+        corners.dedup();
+        if corners.len() > 1 && corners.first() == corners.last() {
+            corners.pop();
+        }
+        Land {
+            corners,
+            radius: Nm(radius),
+        }
+    }
+
+    fn grown(&self, gap: Nm) -> Vec<Point> {
+        cypcb_core::pour_shape::cut_round(&self.corners, Nm(self.radius.0 + gap.0))
     }
 
     fn bounds(&self) -> Rect {
-        let ring = self.grown(Nm::ZERO).unwrap_or_else(|| vec![self.from]);
-        cypcb_core::pour_shape::shape_bounds(&ring)
+        pour::grown(
+            cypcb_core::pour_shape::shape_bounds(&self.corners),
+            self.radius,
+        )
+    }
+}
+
+/// A segment of a track between its round ends: a gap round it is at its sides
+/// alone. The box of one at a slant is a square as long as the track is, and
+/// cut by that a pour loses copper no track is near.
+struct Track {
+    from: Point,
+    to: Point,
+    half_width: Nm,
+}
+
+impl Track {
+    /// The strip with `gap` more at each side, or `None` when it has no length.
+    fn grown(&self, gap: Nm) -> Option<Vec<Point>> {
+        let half = Nm(self.half_width.0 + gap.0);
+        cypcb_core::pour_shape::segment_band(self.from, self.to, half)
+    }
+
+    /// The box of the segment with its round ends.
+    fn bounds(&self) -> Rect {
+        pour::grown(Rect::from_points(self.from, self.to), self.half_width)
     }
 }
 
@@ -705,9 +883,73 @@ pub fn copper_on_layer(
     pour_net: Option<NetId>,
 ) -> (Vec<Rect>, Vec<Rect>) {
     let (foreign, own) = copper_in_the_way(world, library, layer, pour_net);
-    let mut boxes = foreign.boxes;
-    boxes.extend(foreign.slanted.iter().map(Slanted::bounds));
-    (boxes, own)
+    let mut boxes: Vec<Rect> = foreign.lands.iter().map(Land::bounds).collect();
+    boxes.extend(foreign.tracks.iter().map(Track::bounds));
+    (boxes, own.iter().map(|pad| pad.copper.bounds()).collect())
+}
+
+/// A pad of the pour's own net.
+struct OwnPad {
+    copper: Land,
+    drilled: bool,
+    size: (Nm, Nm),
+    centre: Point,
+    /// The way it is turned on the board.
+    turn: Rotation,
+    /// How the pad itself says a pour joins it.
+    stated: Option<PourJoins>,
+}
+
+/// Which pads a pour joins by spokes, and which way the spokes run.
+type PadJoins = (PourJoins, SpokesRun);
+
+impl OwnPad {
+    /// Whether the pour runs over it: no gap round it and no spokes.
+    fn is_solid(&self, joins: PadJoins) -> bool {
+        match self.joined_by(joins) {
+            PourJoins::Solid => true,
+            PourJoins::SpokesToDrilled => !self.drilled,
+            PourJoins::Spokes | PourJoins::Nothing => false,
+        }
+    }
+
+    /// What it states itself, in a pour filled by the figures of its file, and
+    /// otherwise what the pour does with every pad.
+    fn joined_by(&self, (joins, run): PadJoins) -> PourJoins {
+        match run {
+            SpokesRun::ByThePad => self.stated.unwrap_or(joins),
+            SpokesRun::ByTheBoard => joins,
+        }
+    }
+
+    /// Its spokes where they do not stand square to the board, and `None` where
+    /// they do.
+    fn slanted_spokes(&self, run: SpokesRun, options: &PourOptions) -> Option<Vec<Vec<Point>>> {
+        const QUARTER: i32 = 90_000;
+        let round = self.copper.corners.len() == 1;
+        let turn = Rotation(self.turn.0 + if round { QUARTER / 2 } else { 0 });
+        if run == SpokesRun::ByTheBoard || turn.0.rem_euclid(QUARTER) == 0 {
+            return None;
+        }
+        let (half_w, half_h) = (self.size.0 .0 / 2, self.size.1 .0 / 2);
+        let pad = Rect::new(
+            Point::new(Nm(-half_w), Nm(-half_h)),
+            Point::new(Nm(half_w), Nm(half_h)),
+        );
+        // The gap has corners that stand this much out of the round, and a
+        // spoke may end at one.
+        let past = cypcb_core::pour_shape::POUR_ARC_ERROR;
+        let options = PourOptions {
+            thermal_gap: Nm(options.thermal_gap.0 + past.0),
+            ..*options
+        };
+        let bars = pour::thermal_spokes(pad, &options);
+        let on_board = |bar: Rect| -> Vec<Point> {
+            let corners = ring_of(bar).into_iter();
+            corners.map(|c| place_pad(self.centre, c, turn)).collect()
+        };
+        Some(bars.into_iter().map(on_board).collect())
+    }
 }
 
 /// The same, with what stands at a slant as it stands.
@@ -716,46 +958,55 @@ fn copper_in_the_way(
     library: &FootprintLibrary,
     layer: Layer,
     pour_net: Option<NetId>,
-) -> (Foreign, Vec<Rect>) {
-    use crate::components::{
-        place_box, place_pad, FootprintRef, NetConnections, PadShape, Position, Rotation,
-    };
+) -> (Foreign, Vec<OwnPad>) {
+    use crate::components::{FootprintRef, NetConnections, Position};
 
-    let Foreign {
-        mut boxes,
-        mut slanted,
-    } = Foreign::default();
+    let mut foreign = Foreign::default();
     let mut own = Vec::new();
 
     /// A placed part as this function needs it: where it is, how it is turned,
-    /// which footprint it wears and what its pins are wired to.
-    type Placement = (Point, f64, String, Vec<(String, NetId)>);
+    /// which footprint it wears, what its pins are wired to and how its pads
+    /// say a pour joins them.
+    type Placement = (
+        Point,
+        f64,
+        String,
+        Vec<(String, NetId)>,
+        Vec<Option<PourJoins>>,
+    );
 
     let placements: Vec<Placement> = {
         let ecs = world.ecs_mut();
-        crate::in_build_order::<(&Position, &Rotation, &FootprintRef, Option<&NetConnections>)>(ecs)
-            .into_iter()
-            .map(|(position, rotation, footprint, nets)| {
-                let pins = nets
-                    .map(|n| n.iter().map(|p| (p.pin.clone(), p.net)).collect())
-                    .unwrap_or_default();
-                (
-                    position.0,
-                    rotation.to_degrees(),
-                    footprint.as_str().to_string(),
-                    pins,
-                )
-            })
-            .collect()
+        crate::in_build_order::<(
+            &Position,
+            &Rotation,
+            &FootprintRef,
+            Option<&NetConnections>,
+            Option<&PadsJoinedBy>,
+        )>(ecs)
+        .into_iter()
+        .map(|(position, rotation, footprint, nets, joined)| {
+            let pins = nets
+                .map(|n| n.iter().map(|p| (p.pin.clone(), p.net)).collect())
+                .unwrap_or_default();
+            (
+                position.0,
+                rotation.to_degrees(),
+                footprint.as_str().to_string(),
+                pins,
+                joined.map(|by| by.0.clone()).unwrap_or_default(),
+            )
+        })
+        .collect()
     };
 
-    for (position, degrees, name, pins) in placements {
+    for (position, degrees, name, pins, stated) in placements {
         let Some(footprint) = library.get(&name) else {
             continue;
         };
         let rotation = Rotation::from_degrees(degrees);
 
-        for pad in &footprint.pads {
+        for (index, pad) in footprint.pads.iter().enumerate() {
             if !pad.is_on(layer) {
                 continue;
             }
@@ -765,36 +1016,22 @@ fn copper_in_the_way(
                 .map(|(_, net)| *net);
             let is_own = pad_net.is_some() && pad_net == pour_net;
 
-            let (half_w, half_h) = (pad.size.0 .0 / 2, pad.size.1 .0 / 2);
-            let centre = place_pad(position, pad.position, rotation);
-            let rect = Rect {
-                min: Point::new(Nm(-half_w), Nm(-half_h)),
-                max: Point::new(Nm(half_w), Nm(half_h)),
-            };
             // The pad turns about its own centre by its part's turn and its
-            // own together, and a round one is the same however it is turned.
-            let turn = match pad.shape {
-                PadShape::Circle => Rotation(0),
-                _ => Rotation(rotation.0 + pad.rotation.0),
-            };
+            // own together.
+            let centre = place_pad(position, pad.position, rotation);
+            let turn = Rotation(rotation.0 + pad.rotation.0);
+            let copper = Land::of_pad(pad.size, pad.shape, centre, turn);
             if is_own {
-                own.push(place_box(centre, rect, turn));
-            } else if turn.0.rem_euclid(90_000) == 0 {
-                boxes.push(place_box(centre, rect, turn));
-            } else {
-                // Its middle line along the longer side.
-                let (half_long, half_short) = (half_w.max(half_h), half_w.min(half_h));
-                let end = if half_w >= half_h {
-                    Point::new(Nm(half_long), Nm(0))
-                } else {
-                    Point::new(Nm(0), Nm(half_long))
-                };
-                slanted.push(Slanted {
-                    from: place_pad(centre, Point::new(Nm(-end.x.0), Nm(-end.y.0)), turn),
-                    to: place_pad(centre, end, turn),
-                    half_width: Nm(half_short),
-                    past: Nm::ZERO,
+                own.push(OwnPad {
+                    copper,
+                    drilled: pad.drill.is_some(),
+                    size: pad.size,
+                    centre,
+                    turn,
+                    stated: stated.get(index).copied().flatten(),
                 });
+            } else {
+                foreign.lands.push(copper);
             }
         }
     }
@@ -807,32 +1044,24 @@ fn copper_in_the_way(
             .cloned()
             .collect()
     };
+    let mut seen = std::collections::BTreeSet::new();
     for trace in traces {
         if trace.layer != layer || same_net(trace.net_id, pour_net) {
             continue;
         }
         for (segment, width) in trace.strokes() {
-            let half = width.0 / 2;
-            let (start, end) = (segment.start, segment.end);
-            if start.x != end.x && start.y != end.y {
-                slanted.push(Slanted {
-                    from: start,
-                    to: end,
-                    half_width: Nm(half),
-                    past: Nm(half),
-                });
-                continue;
-            }
-            boxes.push(Rect {
-                min: Point::new(
-                    Nm(segment.start.x.0.min(segment.end.x.0) - half),
-                    Nm(segment.start.y.0.min(segment.end.y.0) - half),
-                ),
-                max: Point::new(
-                    Nm(segment.start.x.0.max(segment.end.x.0) + half),
-                    Nm(segment.start.y.0.max(segment.end.y.0) + half),
-                ),
+            let half_width = Nm(width.0 / 2);
+            foreign.tracks.push(Track {
+                from: segment.start,
+                to: segment.end,
+                half_width,
             });
+            // Two segments of a track share the round end between them.
+            for end in [segment.start, segment.end] {
+                if seen.insert((end.x.0, end.y.0, half_width.0)) {
+                    foreign.ends.push(Land::disc(end, half_width));
+                }
+            }
         }
     }
 
@@ -847,14 +1076,11 @@ fn copper_in_the_way(
         if same_net(via.net_id, pour_net) {
             continue;
         }
-        let radius = via.outer_diameter.0 / 2;
-        boxes.push(Rect {
-            min: Point::new(Nm(via.position.x.0 - radius), Nm(via.position.y.0 - radius)),
-            max: Point::new(Nm(via.position.x.0 + radius), Nm(via.position.y.0 + radius)),
-        });
+        let radius = Nm(via.outer_diameter.0 / 2);
+        foreign.lands.push(Land::disc(via.position, radius));
     }
 
-    (Foreign { boxes, slanted }, own)
+    (foreign, own)
 }
 
 #[cfg(test)]
@@ -937,19 +1163,22 @@ mod tests {
         // The pad sits in the middle of the zone, so cutting it leaves several
         // pieces and none of them may contain the pad's centre.
         assert!(
-            filled.pieces.len() > 1,
+            filled.shapes.len() > 1,
             "a hole in the middle splits a plane"
         );
+        assert!(
+            filled.all().next().is_none(),
+            "and leaves no rectangle of it"
+        );
         let centre = Point::from_mm(10.0, 10.0);
-        for piece in filled.all() {
-            let inside = piece.min.x.0 <= centre.x.0
-                && centre.x.0 <= piece.max.x.0
-                && piece.min.y.0 <= centre.y.0
-                && centre.y.0 <= piece.max.y.0;
-            assert!(!inside, "copper covers a pad on another net");
+        for piece in filled.all_shapes() {
+            assert!(
+                !cypcb_core::pour_shape::convex_contains(piece, centre),
+                "copper covers a pad on another net"
+            );
         }
         assert!(
-            filled.spokes.is_empty(),
+            filled.spoke_shapes.is_empty(),
             "a foreign pad gets no bridge to the plane"
         );
     }
@@ -967,7 +1196,7 @@ mod tests {
         );
 
         assert!(
-            !filled.spokes.is_empty(),
+            !filled.spoke_shapes.is_empty(),
             "a pad on the pour's own net is connected by thermal spokes"
         );
     }

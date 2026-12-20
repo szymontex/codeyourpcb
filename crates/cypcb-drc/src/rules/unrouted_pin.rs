@@ -30,7 +30,7 @@ impl DrcRule for UnroutedPinRule {
         "unrouted-pin"
     }
 
-    fn check(&self, world: &mut BoardWorld, _rules: &DesignRules) -> Vec<DrcViolation> {
+    fn check(&self, world: &mut BoardWorld, rules: &DesignRules) -> Vec<DrcViolation> {
         let traces: Vec<Trace> = {
             let ecs = world.ecs_mut();
             in_build_order::<&Trace>(ecs).into_iter().cloned().collect()
@@ -39,7 +39,6 @@ impl DrcRule for UnroutedPinRule {
             let ecs = world.ecs_mut();
             in_build_order::<&Via>(ecs).into_iter().copied().collect()
         };
-        let pours = pours_of(world);
 
         // How many pads each net has. A net with one pad has nothing to be
         // routed to, and reporting it would be reporting the design rather
@@ -77,12 +76,12 @@ impl DrcRule for UnroutedPinRule {
         // touching another pad of its net is reached by it. Asking the pieces
         // keeps this rule, the ratsnest and the router on one answer.
         let reached: std::collections::HashSet<(bevy_ecs::entity::Entity, String, i64, i64)> =
-            super::copper_pieces(world)
-                .into_iter()
-                .flat_map(|net| net.pieces)
-                .flat_map(|piece| piece.pins)
+            super::net_split::copper_of_this_run(world, rules)
+                .iter()
+                .flat_map(|net| &net.pieces)
+                .flat_map(|piece| &piece.pins)
                 .filter(|pin| pin.reached)
-                .map(|pin| (pin.entity, pin.pin, pin.at.x.0, pin.at.y.0))
+                .map(|pin| (pin.entity, pin.pin.clone(), pin.at.x.0, pin.at.y.0))
                 .collect();
         let mut violations = Vec::new();
 
@@ -102,7 +101,7 @@ impl DrcRule for UnroutedPinRule {
                 let centre = pad_centre(pad, position, rotation);
                 let copper = pad_copper(pad, position.0, rotation.to_degrees());
                 if reached.contains(&(*entity, pad.number.clone(), centre.x.0, centre.y.0))
-                    || pad_is_reached(&traces, &vias, &pours, net, pad, &copper)
+                    || pad_is_reached(&traces, &vias, &[], net, pad, &copper)
                 {
                     continue;
                 }

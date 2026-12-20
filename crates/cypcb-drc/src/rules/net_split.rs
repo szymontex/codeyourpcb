@@ -15,10 +15,10 @@
 //! `ClearanceRule` would find 0 apart if they were on different nets are joined
 //! here, and nothing else is.
 //!
-//! A pour counts as its whole outline, the way `UnroutedPinRule` counts it.
-//! The fill can cut a plane into pieces that the outline joins; a piece no pad
-//! reaches is `PourIslandRule`'s report. Reading the outline can hide a split,
-//! and cannot invent one.
+//! A pour counts as the copper it is made as, the way `UnroutedPinRule` counts
+//! it: what is left of it round the copper of other nets, in the sheets that
+//! leaves. Two pads on two sheets are two pieces. A sheet no pad reaches is
+//! `PourIslandRule`'s report.
 //!
 //! A piece with no trace, via or pour in it, whose every pin `UnroutedPinRule`
 //! already reports, is left to that rule: one fault, one line.
@@ -29,6 +29,9 @@ use cypcb_world::components::Layer;
 use cypcb_world::components::{FootprintRef, NetConnections, NetId, Position, RefDes, Rotation};
 use cypcb_world::in_build_order;
 use cypcb_world::{BoardWorld, Entity};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
 use hashbrown::HashMap;
 use rstar::AABB;
 
@@ -39,6 +42,7 @@ use super::clearance::{
     aabb_distance, component_pads, copper_distance, segment_distance, segment_to_copper_distance,
     Copper, Polygon,
 };
+use super::sheets::{sheets, Sheet};
 use super::unrouted_pin::{pad_centre, pad_is_reached, pours_of, Pour};
 use super::DrcRule;
 
@@ -134,6 +138,8 @@ enum Shape {
     PourRing(Polygon),
     /// A teardrop: the corners as the model holds them, and as a polygon.
     Teardrop(Vec<Point>, Polygon),
+    /// One sheet of the copper a pour is made as.
+    Sheet(Sheet),
 }
 
 struct Feature {
@@ -162,16 +168,57 @@ struct Feature {
 /// its whole outline.
 pub fn copper_pieces(world: &mut BoardWorld) -> Vec<NetCopper> {
     let pours = pours_of(world);
-    pieces_joined_by(world, &pours)
+    pieces_joined_by(world, &pours, BTreeMap::new())
+}
+
+/// The same with each pour as the copper it is made as, and not as its outline:
+/// what is left of it round the copper of other nets, in the sheets that leaves.
+pub fn copper_pieces_filled(world: &mut BoardWorld, rules: &DesignRules) -> Vec<NetCopper> {
+    let sheets = sheets(world, rules);
+    pieces_joined_by(world, &[], sheets)
+}
+
+/// The answer of [`copper_pieces_filled`] while the rules of one run ask for it.
+///
+/// Filling the pours is most of what the two rules that ask cost, and between
+/// two rules of one run the board does not change.
+#[derive(bevy_ecs::prelude::Resource)]
+struct Held(Arc<Vec<NetCopper>>);
+
+/// Fill the pours once for every rule that runs until [`let_go_of_copper`].
+pub(crate) fn hold_copper(world: &mut BoardWorld, rules: &DesignRules) {
+    let copper = Arc::new(copper_pieces_filled(world, rules));
+    world.ecs_mut().insert_resource(Held(copper));
+}
+
+/// Forget it, so that the next to ask is told of the board as it is then.
+pub(crate) fn let_go_of_copper(world: &mut BoardWorld) {
+    world.ecs_mut().remove_resource::<Held>();
+}
+
+/// The pieces held for this run, or the board's own when none are.
+pub(crate) fn copper_of_this_run(
+    world: &mut BoardWorld,
+    rules: &DesignRules,
+) -> Arc<Vec<NetCopper>> {
+    let held = world
+        .ecs()
+        .get_resource::<Held>()
+        .map(|held| Arc::clone(&held.0));
+    held.unwrap_or_else(|| Arc::new(copper_pieces_filled(world, rules)))
 }
 
 /// The same with no pour joining anything: for a caller that asks where the
 /// copper of a pour really is, and not only where its outline runs.
 pub fn copper_pieces_without_pours(world: &mut BoardWorld) -> Vec<NetCopper> {
-    pieces_joined_by(world, &[])
+    pieces_joined_by(world, &[], BTreeMap::new())
 }
 
-fn pieces_joined_by(world: &mut BoardWorld, pours: &[Pour]) -> Vec<NetCopper> {
+fn pieces_joined_by(
+    world: &mut BoardWorld,
+    pours: &[Pour],
+    sheets: BTreeMap<u32, Vec<Sheet>>,
+) -> Vec<NetCopper> {
     let traces: Vec<Trace> = {
         let ecs = world.ecs_mut();
         in_build_order::<&Trace>(ecs).into_iter().cloned().collect()
@@ -224,13 +271,19 @@ fn pieces_joined_by(world: &mut BoardWorld, pours: &[Pour]) -> Vec<NetCopper> {
             } else {
                 pad_box.layer_mask
             };
+            let in_a_sheet = sheets.get(&net.id()).is_some_and(|of_net| {
+                of_net.iter().any(|sheet| {
+                    sheet.layer_mask & layer_mask != 0 && sheet.touches_copper(&pad_box.copper)
+                })
+            });
             by_net.entry(net.id()).or_default().push(Feature {
                 shape: Shape::Pad(PiecePin {
                     label: format!("{}.{}", refdes.as_str(), pad.number),
                     entity: *entity,
                     pin: pad.number.clone(),
                     at,
-                    reached: pad_is_reached(&traces, &vias, pours, net, pad, &pad_box.copper),
+                    reached: in_a_sheet
+                        || pad_is_reached(&traces, &vias, pours, net, pad, &pad_box.copper),
                 }),
                 layer_mask,
                 bounds: pad_box.copper.bounds(),
@@ -339,6 +392,19 @@ fn pieces_joined_by(world: &mut BoardWorld, pours: &[Pour]) -> Vec<NetCopper> {
         });
     }
 
+    for (net, of_net) in sheets {
+        let Some(features) = by_net.get_mut(&net) else {
+            continue;
+        };
+        features.extend(of_net.into_iter().map(|sheet| Feature {
+            layer_mask: sheet.layer_mask,
+            bounds: sheet.bounds,
+            copper: Copper::boxed(sheet.bounds),
+            given_up: None,
+            shape: Shape::Sheet(sheet),
+        }));
+    }
+
     let mut nets: Vec<u32> = by_net.keys().copied().collect();
     nets.sort_unstable();
 
@@ -363,7 +429,9 @@ fn pieces_joined_by(world: &mut BoardWorld, pours: &[Pour]) -> Vec<NetCopper> {
                         Some(Shape::Pad(pin)) => piece.pins.push(pin),
                         Some(Shape::Segment(segment)) => piece.segments.push(segment),
                         Some(Shape::Via(via)) => piece.vias.push(via),
-                        Some(Shape::Pour | Shape::PourRing(_)) => piece.pour = true,
+                        Some(Shape::Pour | Shape::PourRing(_) | Shape::Sheet(_)) => {
+                            piece.pour = true
+                        }
                         Some(Shape::Teardrop(outline, _)) => piece.teardrops.push(outline),
                         None => {}
                     }
@@ -396,9 +464,9 @@ impl DrcRule for NetSplitRule {
         "net-split"
     }
 
-    fn check(&self, world: &mut BoardWorld, _rules: &DesignRules) -> Vec<DrcViolation> {
+    fn check(&self, world: &mut BoardWorld, rules: &DesignRules) -> Vec<DrcViolation> {
         let mut violations = Vec::new();
-        for net in copper_pieces(world) {
+        for net in copper_of_this_run(world, rules).iter() {
             // A net with one pin has nothing to be joined to.
             if net.pad_count < 2 {
                 continue;
@@ -483,7 +551,7 @@ fn holds(pour: &Feature, other: &Feature) -> bool {
     };
     let layers = pour.layer_mask & other.layer_mask;
     match &other.shape {
-        Shape::Pour | Shape::PourRing(_) => true,
+        Shape::Pour | Shape::PourRing(_) | Shape::Sheet(_) => true,
         Shape::Segment(segment) => {
             let middle = Point::new(
                 Nm((segment.start.x.0 + segment.end.x.0) / 2),
@@ -513,6 +581,20 @@ fn touches(one: &Feature, other: &Feature) -> bool {
         )
     };
     match (&one.shape, &other.shape) {
+        // Two sheets of a net on one layer are two because they do not meet.
+        (Shape::Sheet(_), Shape::Sheet(_)) => false,
+        (Shape::Sheet(sheet), Shape::Segment(segment))
+        | (Shape::Segment(segment), Shape::Sheet(sheet)) => {
+            sheet.touches_segment(segment.start, segment.end, segment.half_width)
+        }
+        (Shape::Sheet(sheet), Shape::Teardrop(_, polygon)) => {
+            sheet.touches_polygon(polygon, other.bounds)
+        }
+        (Shape::Teardrop(_, polygon), Shape::Sheet(sheet)) => {
+            sheet.touches_polygon(polygon, one.bounds)
+        }
+        (Shape::Sheet(sheet), _) => sheet.touches_copper(&other.copper),
+        (_, Shape::Sheet(sheet)) => sheet.touches_copper(&one.copper),
         // Two pads of one net whose copper touches are one land, as KiCad's
         // connectivity joins them (`CN_VISITOR`, `connectivity_algo.cpp`,
         // read 2026-09-27). Touching is a gap of zero, the gap at which

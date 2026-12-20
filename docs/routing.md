@@ -94,8 +94,11 @@ at a time on a free machine, the mean of two runs:
 | `multichannel_mixer` | 14.0 s | 14.9 s |
 
 `pour-island` was the one finding that rose with this router, by 38 on 179
-boards, and `cypcb check` still reads a pour as its outline when it asks whether
-a net is whole.
+boards.
+
+`cypcb check` and the ratsnest of the viewer ask the same of the filled copper:
+`net-split` and `unrouted-pin` join two pads by a pour when one sheet of it
+reaches both.
 
 ### When the search stops
 

@@ -4,8 +4,8 @@
 //!
 //! The viewer used to skip the ratsnest of every net with a single trace on
 //! it. A net wired by hand from R1.2 to C1.1 showed no line to R2.1, while
-//! `check` reported R2.1 unrouted and the router routed it. The three now read
-//! one function, `cypcb_drc::rules::copper_pieces`, and this holds the viewer
+//! `check` reported R2.1 unrouted and the router routed it. The viewer and
+//! `check` read one function, `copper_pieces_filled`, and this holds the viewer
 //! to what the checker says: on each board, one ratsnest line for each
 //! connection the checker's report leaves open.
 
@@ -182,6 +182,77 @@ fn a_session_file_is_copper_the_engine_holds() {
         .map(|v| v.message.as_str())
         .collect();
     assert_eq!(unrouted, vec!["R2.1 is on a net that no copper reaches"]);
+}
+
+/// A ground plane with a pad in each half, cut from side to side by a track,
+/// or left whole.
+fn plane(cut: bool) -> String {
+    let source = std::fs::read_to_string(repo().join("examples/pour-island.cypcb"))
+        .expect("the example reads");
+    let source = source.replace(
+        "net GND {\n    J1.1\n}",
+        "component J4 connector \"PAD1\" {\n    value \"gnd\"\n    at 20mm, 30mm\n}\n\n\
+             net GND {\n    J1.1\n    J4.1\n}",
+    );
+    assert!(
+        source.contains("J4.1"),
+        "the second ground pad is on the board"
+    );
+    if cut {
+        return source;
+    }
+    let start = source
+        .find("trace SIG {")
+        .expect("the example has its track");
+    let end = start + source[start..].find('}').expect("the block closes") + 1;
+    format!("{}{}", &source[..start], &source[end..])
+}
+
+#[test]
+fn a_pad_on_the_far_side_of_a_cut_plane_has_a_line() {
+    let far = ((20.0, 10.0), (20.0, 30.0));
+    let cut = loaded(&plane(true)).build_snapshot();
+    assert_eq!(lines(&cut), vec![far], "the track cuts the plane");
+    assert_eq!(missing_by_check(&cut), 1, "and check says the same");
+
+    // The control: the same board without the track. The signal it carried is
+    // open then, and the ground is whole.
+    let whole = loaded(&plane(false)).build_snapshot();
+    assert_eq!(lines(&whole), vec![((2.0, 20.0), (38.0, 20.0))]);
+}
+
+/// Two GND pads in one KiCad zone that joins its pads as `pads` says.
+fn kicad_zone(pads: &str) -> String {
+    format!(
+        r#"(kicad_pcb (version 20241229) (generator "pcbnew") (general (thickness 1.6))
+  (layers (0 "F.Cu" signal) (2 "B.Cu" signal) (25 "Edge.Cuts" user))
+  (net 0 "") (net 1 "GND")
+  (footprint "P" (layer "F.Cu") (at 4 5) (property "Reference" "R1")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))
+  (footprint "P" (layer "F.Cu") (at 16 5) (property "Reference" "R2")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 1 "GND")))
+  (gr_rect (start 0 0) (end 20 10) (layer "Edge.Cuts"))
+  (zone (net 1) (net_name "GND") (layer "F.Cu") (hatch edge 0.5)
+    (connect_pads {pads} (clearance 0.2)) (min_thickness 0.2)
+    (fill yes (thermal_gap 0.3) (thermal_bridge_width 0.3))
+    (polygon (pts (xy 0 0) (xy 20 0) (xy 20 10) (xy 0 10))))
+)
+"#
+    )
+}
+
+/// The figures of a zone stand beside the board the importer returns, so the
+/// viewer has to put them on it. Left out, every pour joins its pads.
+#[test]
+fn a_kicad_zone_that_joins_no_pads_has_a_line_between_them() {
+    for (pads, open) in [("yes", 0), ("no", 1)] {
+        let mut engine = PcbEngine::new();
+        let errors = engine.load_kicad(&kicad_zone(pads));
+        assert!(errors.is_empty(), "the board loads: {errors}");
+        let snapshot = engine.build_snapshot();
+        assert_eq!(snapshot.ratsnest.len(), open, "connect_pads {pads}");
+        assert_eq!(missing_by_check(&snapshot), open, "connect_pads {pads}");
+    }
 }
 
 #[test]

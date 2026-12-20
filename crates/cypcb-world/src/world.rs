@@ -856,6 +856,14 @@ impl BoardWorld {
             .collect()
     }
 
+    /// Give each pour the figures its own file states for its fill, which the
+    /// rules, the router and the screen then fill it by.
+    pub fn fill_pours_by(&mut self, fills: &[(Entity, crate::components::PourFill)]) {
+        for (pour, fill) in fills {
+            self.ecs_mut().entity_mut(*pour).insert(*fill);
+        }
+    }
+
     /// Every zone, rectangle or not, with its outline when it has one.
     ///
     /// For a writer that must carry the whole board: `zones` leaves the

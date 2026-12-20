@@ -115,6 +115,96 @@
             <Features>
               <Contour>
                 <Polygon>
+                  <PolyBegin x="19.246" y="9.246"/>
+                  <PolyStepSegment x="19.353" y="9.246"/>
+                  <PolyStepSegment x="19.246" y="9.432"/>
+                  <PolyStepSegment x="19.246" y="9.246"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="19.314" y="9.314"/>
+                  <PolyStepSegment x="19.353" y="9.246"/>
+                  <PolyStepSegment x="19.432" y="9.246"/>
+                  <PolyStepSegment x="19.314" y="9.314"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="19.432" y="9.246"/>
+                  <PolyStepSegment x="19.432" y="9.246"/>
+                  <PolyStepSegment x="19.568" y="9.246"/>
+                  <PolyStepSegment x="19.432" y="9.246"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="20.568" y="9.246"/>
+                  <PolyStepSegment x="20.754" y="9.246"/>
+                  <PolyStepSegment x="20.754" y="9.353"/>
+                  <PolyStepSegment x="20.568" y="9.246"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="20.686" y="9.314"/>
+                  <PolyStepSegment x="20.754" y="9.353"/>
+                  <PolyStepSegment x="20.754" y="9.432"/>
+                  <PolyStepSegment x="20.686" y="9.314"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="20.647" y="10.754"/>
+                  <PolyStepSegment x="20.754" y="10.568"/>
+                  <PolyStepSegment x="20.754" y="10.754"/>
+                  <PolyStepSegment x="20.647" y="10.754"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="20.568" y="10.754"/>
+                  <PolyStepSegment x="20.686" y="10.686"/>
+                  <PolyStepSegment x="20.647" y="10.754"/>
+                  <PolyStepSegment x="20.568" y="10.754"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="19.246" y="10.647"/>
+                  <PolyStepSegment x="19.432" y="10.754"/>
+                  <PolyStepSegment x="19.246" y="10.754"/>
+                  <PolyStepSegment x="19.246" y="10.647"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
+                  <PolyBegin x="19.246" y="10.568"/>
+                  <PolyStepSegment x="19.314" y="10.686"/>
+                  <PolyStepSegment x="19.246" y="10.647"/>
+                  <PolyStepSegment x="19.246" y="10.568"/>
+                </Polygon>
+              </Contour>
+            </Features>
+            <Features>
+              <Contour>
+                <Polygon>
                   <PolyBegin x="5.000" y="20.400"/>
                   <PolyStepSegment x="35.000" y="20.400"/>
                   <PolyStepSegment x="35.000" y="35.000"/>

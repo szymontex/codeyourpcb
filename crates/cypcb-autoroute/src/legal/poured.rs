@@ -14,7 +14,7 @@ use cypcb_drc::rules::NetPad;
 use cypcb_rules::constraints::DesignConstraints;
 use cypcb_rules::RoutingRuleSet;
 use cypcb_world::components::trace::Via;
-use cypcb_world::components::{PourFill, PourJoins, Zone, ZoneOutline};
+use cypcb_world::components::{PourFill, PourJoins, SpokesRun, Zone, ZoneOutline};
 use cypcb_world::{BoardWorld, NetId};
 
 use super::{Canvas, Cells, Net};
@@ -67,7 +67,9 @@ fn fill_of(world: &BoardWorld, pour: cypcb_world::Entity, house: &DesignConstrai
             clearance: house.min_copper_pour_clearance,
             min_width: house.min_trace_width,
             thermal_gap: house.thermal_relief_gap,
+            spoke_width: house.thermal_relief_spoke_width,
             joins: PourJoins::Spokes,
+            spokes: SpokesRun::ByTheBoard,
         })
 }
 

@@ -15,6 +15,7 @@
 //! measures that the rule asks the house rather than the default.
 
 use cypcb_core::pour::PourOptions;
+use cypcb_core::pour_shape::shape_bounds;
 use cypcb_core::{Nm, Point, Rect};
 use cypcb_drc::presets::{DesignRules, Preset, PresetRules};
 use cypcb_world::components::zone::{Zone, ZoneKind};
@@ -92,8 +93,8 @@ fn options(rules: &DesignRules) -> PourOptions {
     }
 }
 
-/// Every rectangle of copper the pour becomes, in nanometres.
-fn copper(rules: &DesignRules) -> Vec<[i64; 4]> {
+/// Every piece of copper the pour becomes, by its corners.
+fn copper(rules: &DesignRules) -> Vec<Vec<Point>> {
     let mut world = board();
     let library = world.footprints().clone();
     let (_, zone) = world
@@ -110,10 +111,11 @@ fn copper(rules: &DesignRules) -> Vec<[i64; 4]> {
         None,
         &options(rules),
     );
-    filled
-        .all()
-        .map(|r| [r.min.x.0, r.min.y.0, r.max.x.0, r.max.y.0])
-        .collect()
+    assert!(
+        filled.all().next().is_none(),
+        "a pad's gap has round corners"
+    );
+    filled.all_shapes().cloned().collect()
 }
 
 #[test]
@@ -137,11 +139,14 @@ fn two_houses_with_different_reliefs_get_different_copper() {
     // And the difference is the relief itself: the keepout around a 1mm pad
     // centred at 20mm reaches 20.754mm on the standard process and 20.7mm on
     // the advanced one, so the copper starts there.
-    let edge = |plane: &[[i64; 4]]| {
+    // Asked level with the middle of the pad, where its gap has no corner.
+    let edge = |plane: &[Vec<Point>]| {
         plane
             .iter()
-            .filter(|r| r[0] > 20_000_000)
-            .map(|r| r[0])
+            .map(|piece| shape_bounds(piece))
+            .filter(|b| b.min.y.0 <= 20_000_000 && b.max.y.0 >= 20_000_000)
+            .map(|b| b.min.x.0)
+            .filter(|left| *left > 20_000_000)
             .min()
             .expect("copper to the right of the pad")
     };

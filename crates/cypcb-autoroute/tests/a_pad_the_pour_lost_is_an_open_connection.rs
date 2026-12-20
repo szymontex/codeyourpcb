@@ -15,7 +15,7 @@ use cypcb_kicad::parse_kicad_pcb_str;
 use cypcb_router::types::{RoutingResult, RoutingStatus};
 use cypcb_rules::presets::{PresetRuleSet, RulesPreset};
 use cypcb_world::components::trace::TraceSource;
-use cypcb_world::components::{Layer, PourFill, PourJoins};
+use cypcb_world::components::{Layer, PourFill, PourJoins, SpokesRun};
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
 
@@ -216,7 +216,9 @@ fn what_the_file_says_of_the_fill_is_read() {
             clearance: mm(0.15),
             min_width: mm(0.25),
             thermal_gap: mm(0.3),
+            spoke_width: mm(0.3),
             joins,
+            spokes: SpokesRun::ByThePad,
         };
         assert_eq!(found, Some(stated), "{word}");
     }

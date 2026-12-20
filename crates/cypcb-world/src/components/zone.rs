@@ -195,10 +195,11 @@ pub struct PourPriority(pub u32);
 /// How a board file says one pour is to be filled.
 ///
 /// A component beside the zone for the reason [`StitchPitch`] is one. A pour
-/// without it is filled by the figures of the house. The router asks it, to
-/// know where the copper of the pour is once the tracks are down. No language
-/// word states it yet, so nothing but `cypcb route` on a KiCad board puts it on
-/// a pour: that command writes the KiCad file back, where the figures stand.
+/// without it is filled by the figures of the house. The router asks it, and
+/// the rules and the ratsnest that ask whether a net is whole, to know where
+/// the copper of the pour is once the tracks are down. No language word states
+/// it yet, so it is on the pours of a board read from a KiCad file alone, where
+/// the figures stand.
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PourFill {
     /// What the pour keeps from copper of another net. Two nets that keep more
@@ -208,9 +209,32 @@ pub struct PourFill {
     pub min_width: cypcb_core::Nm,
     /// The gap round a pad of its own net that spokes cross.
     pub thermal_gap: cypcb_core::Nm,
+    /// How wide each of those spokes is.
+    pub spoke_width: cypcb_core::Nm,
     /// How its own pads are joined to it.
     pub joins: PourJoins,
+    /// Which way the spokes of a pad run.
+    pub spokes: SpokesRun,
 }
+
+/// Which way the spokes of a pad run.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SpokesRun {
+    /// Along the axes of the board, whatever the pad.
+    ByTheBoard,
+    /// Along the sides of the pad as it is turned, and at 45 degrees to them
+    /// from a round one, which is where KiCad lays them. In a pin header the
+    /// ways between the pads are the slanted ones.
+    ByThePad,
+}
+
+/// How the pads of one part say a pour is to join them, by their place in the
+/// footprint: `None` for one that leaves it to the pour.
+///
+/// KiCad states it on a pad, and it goes before what the zone says. It is asked
+/// of a pour that is filled by the figures of its own file, and of no other.
+#[derive(Component, Debug, Clone, PartialEq, Eq)]
+pub struct PadsJoinedBy(pub Vec<Option<PourJoins>>);
 
 /// How a pour is joined to the pads of its own net.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

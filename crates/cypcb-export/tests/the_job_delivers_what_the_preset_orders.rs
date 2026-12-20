@@ -9,6 +9,7 @@
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 
+use cypcb_core::pour_shape::{comes_within, convex_contains};
 use cypcb_core::{Nm, Point, Rect};
 use cypcb_export::presets::from_name;
 use cypcb_export::{run_export, ExportJob};
@@ -366,11 +367,11 @@ fn a_pour_keeps_clear_of_other_nets_and_reaches_its_own() {
     let regions = copper.matches("G36*").count();
     assert!(regions > 0, "the pour produced no copper:\n{copper}");
 
-    // Read the regions back as rectangles. Checking a coordinate alone is not
-    // enough - a band running under an obstacle legitimately spans the same x -
-    // so the question is whether any region overlaps the pad's keepout.
-    let mut rects: Vec<(f64, f64, f64, f64)> = Vec::new();
-    let mut corners: Vec<(f64, f64)> = Vec::new();
+    // Read the regions back as the convex pieces they are. Checking a coordinate
+    // alone is not enough - a band running under an obstacle legitimately spans
+    // the same x - so the question is how near any region comes to the pad.
+    let mut pieces: Vec<Vec<Point>> = Vec::new();
+    let mut corners: Vec<Point> = Vec::new();
     let mut inside = false;
     for line in copper.lines() {
         if line.starts_with("G36") {
@@ -378,68 +379,62 @@ fn a_pour_keeps_clear_of_other_nets_and_reaches_its_own() {
             corners.clear();
         } else if line.starts_with("G37") {
             inside = false;
+            // A region closes on its first point.
+            corners.pop();
             if !corners.is_empty() {
-                let xs: Vec<f64> = corners.iter().map(|c| c.0).collect();
-                let ys: Vec<f64> = corners.iter().map(|c| c.1).collect();
-                rects.push((
-                    xs.iter().cloned().fold(f64::MAX, f64::min),
-                    ys.iter().cloned().fold(f64::MAX, f64::min),
-                    xs.iter().cloned().fold(f64::MIN, f64::max),
-                    ys.iter().cloned().fold(f64::MIN, f64::max),
-                ));
+                pieces.push(std::mem::take(&mut corners));
             }
         } else if inside && line.starts_with('X') {
             // 2.6 format: six implied decimals, so the integer read back off
-            // the file is nanometres-with-a-different-name and the scale has
-            // to be undone here. The file says so itself in `%FSLAX26Y26*%`.
+            // the file is nanometres. The file says so itself in
+            // `%FSLAX26Y26*%`.
             let rest = &line[1..];
             if let Some((x, tail)) = rest.split_once('Y') {
                 let y: String = tail.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if let (Ok(x), Ok(y)) = (x.parse::<f64>(), y.parse::<f64>()) {
-                    corners.push((x / 1_000_000.0, y / 1_000_000.0));
+                if let (Ok(x), Ok(y)) = (x.parse(), y.parse()) {
+                    corners.push(Point::new(Nm(x), Nm(y)));
                 }
             }
         }
     }
-    assert!(!rects.is_empty(), "no regions parsed back:\n{copper}");
+    assert!(!pieces.is_empty(), "no regions parsed back:\n{copper}");
 
     // R1 sits at 8mm, 10mm; its pad 2 is on net 2, a foreign net, at +0.5mm,
-    // and measures 0.6 x 0.5mm. With 0.3mm of clearance the pour must stay out
-    // of 7.9..9.1 by 9.45..10.55.
-    let keepout = (7.9_f64, 9.45_f64, 9.1_f64, 10.55_f64);
-    for r in &rects {
-        let overlap = r.0 < keepout.2 - 1e-9
-            && keepout.0 < r.2 - 1e-9
-            && r.1 < keepout.3 - 1e-9
-            && keepout.1 < r.3 - 1e-9;
-        assert!(
-            !overlap,
-            "a region {r:?} reaches into the keepout {keepout:?} around a foreign pad"
-        );
+    // and measures 0.6 x 0.5mm. With 0.3mm of clearance no copper of the pour is
+    // nearer to it than that, at its corners as little as at its sides.
+    let land = [
+        Point::from_mm(8.2, 9.75),
+        Point::from_mm(8.8, 9.75),
+        Point::from_mm(8.8, 10.25),
+        Point::from_mm(8.2, 10.25),
+    ];
+    for piece in &pieces {
+        for k in 0..4 {
+            assert!(
+                !comes_within(piece, land[k], land[(k + 1) % 4], Nm::from_mm(0.3)),
+                "a region {piece:?} comes too near a foreign pad"
+            );
+        }
     }
 
     // And the pour's own net is reached, by spokes rather than solid copper.
     // R1 pad 1 sits at 7.5mm, 10mm; a spoke crosses its centre, so some region
     // contains that point - and the ring around it is open, so no region covers
     // the whole thermal gap.
-    let own_pad = (7.5_f64, 10.0_f64);
-    let bridged = rects
-        .iter()
-        .any(|r| r.0 <= own_pad.0 && own_pad.0 <= r.2 && r.1 <= own_pad.1 && own_pad.1 <= r.3);
+    let on = |at: Point| pieces.iter().any(|piece| convex_contains(piece, at));
+    let bridged = on(Point::from_mm(7.5, 10.0));
     assert!(
         bridged,
-        "no spoke reaches the pad on the pour's own net, so it grounds nothing: {rects:?}"
+        "no spoke reaches the pad on the pour's own net, so it grounds nothing: {pieces:?}"
     );
 
     // A corner of the gap ring, diagonally out from the pad and clear of both
     // spokes: solid flooding would cover it, a thermal relief does not.
-    let corner = (own_pad.0 + 0.45, own_pad.1 + 0.4);
-    let flooded = rects
-        .iter()
-        .any(|r| r.0 <= corner.0 && corner.0 <= r.2 && r.1 <= corner.1 && corner.1 <= r.3);
+    let corner = Point::from_mm(7.95, 10.4);
+    let flooded = on(corner);
     assert!(
         !flooded,
-        "the pad is flooded solid instead of relieved: {corner:?} is covered by {rects:?}"
+        "the pad is flooded solid instead of relieved: {corner:?} is covered by {pieces:?}"
     );
 }
 

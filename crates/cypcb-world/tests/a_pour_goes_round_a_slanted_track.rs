@@ -45,12 +45,18 @@ fn with_track(from: Point, to: Point) -> BoardWorld {
     world
 }
 
-/// One part whose only pad is `footprint`'s, turned by `degrees`.
+/// One part on the net of another than the pour, turned by `degrees`.
 fn with_part(footprint: &str, degrees: f64) -> BoardWorld {
+    with_part_on("SIG", footprint, degrees)
+}
+
+/// The same with both of its pins on `net`.
+fn with_part_on(net: &str, footprint: &str, degrees: f64) -> BoardWorld {
     let mut world = empty();
-    let net = world.intern_net("SIG");
+    let net = world.intern_net(net);
     let mut nets = NetConnections::new();
     nets.add(PinConnection::new("1", net));
+    nets.add(PinConnection::new("2", net));
     world.spawn_component(
         RefDes::new("U1"),
         Value::new("x"),
@@ -65,6 +71,10 @@ fn with_part(footprint: &str, degrees: f64) -> BoardWorld {
 /// The plane a GND pour over 30 x 20 mm becomes, as convex pieces: drawn as a
 /// rectangle, and as the ring of the same rectangle.
 fn planes(world: &mut BoardWorld) -> [Vec<Vec<Point>>; 2] {
+    planes_by(world, &PourOptions::default())
+}
+
+fn planes_by(world: &mut BoardWorld, options: &PourOptions) -> [Vec<Vec<Point>>; 2] {
     let gnd = world.intern_net("GND");
     let library = FootprintLibrary::new();
     let bounds = Rect::new(p(5.0, 5.0), p(35.0, 25.0));
@@ -74,13 +84,12 @@ fn planes(world: &mut BoardWorld) -> [Vec<Vec<Point>>; 2] {
         let (a, b) = (r.min, r.max);
         vec![a, Point::new(b.x, a.y), b, Point::new(a.x, b.y)]
     };
-    let options = PourOptions::default();
     let top = Layer::TopCopper;
-    let filled = fill_zone(world, &library, top, &zone, None, &options);
+    let filled = fill_zone(world, &library, top, &zone, None, options);
     let mut square: Vec<Vec<Point>> = filled.pieces.iter().map(ring).collect();
     square.extend(filled.shapes);
     let outline = ZoneOutline::new(ring(&bounds)).expect("a rectangle");
-    let drawn = fill_outlined_zone(world, &library, top, &zone, &outline, &options);
+    let drawn = fill_outlined_zone(world, &library, top, &zone, &outline, options);
     [square, drawn.shapes]
 }
 
@@ -88,6 +97,18 @@ fn planes(world: &mut BoardWorld) -> [Vec<Vec<Point>>; 2] {
 fn lost(plane: &[Vec<Point>]) -> f64 {
     let left: i128 = plane.iter().map(|piece| twice_area(piece)).sum();
     30.0 * 20.0 - left as f64 / 2e12
+}
+
+/// That a track `long` mm from end to end takes from a pour that stays `reach`
+/// / 2 from its middle line a strip with round ends: never less, and no more
+/// than ends drawn 0.02 mm too wide.
+fn assert_a_strip(lost: f64, long: f64, reach: f64) {
+    let strip = |end: f64| long * reach + std::f64::consts::PI / 4.0 * end * end;
+    let (least, most) = (strip(reach), strip(reach + 0.04));
+    assert!(
+        (least..most).contains(&lost),
+        "{lost} mm2 lost to a strip of {least} to {most} mm2"
+    );
 }
 
 #[test]
@@ -101,13 +122,8 @@ fn a_track_at_a_slant_takes_a_strip_and_not_its_box() {
         let mut world = with_track(from, to);
         let long = (to.x.to_mm() - from.x.to_mm()).hypot(to.y.to_mm() - from.y.to_mm());
         let reach = WIDTH + 2.0 * gap.to_mm();
-        let strip = (long + reach) * reach;
         for plane in planes(&mut world) {
-            let lost = lost(&plane);
-            assert!(
-                (lost - strip).abs() < 0.001 * strip,
-                "{lost} mm2 lost to a strip of {strip} mm2"
-            );
+            assert_a_strip(lost(&plane), long, reach);
             // And none of what is left is nearer than the clearance, to a
             // nanometre of rounding.
             let keep = Nm(Nm::from_mm(WIDTH / 2.0).0 + gap.0 - 1);
@@ -118,14 +134,38 @@ fn a_track_at_a_slant_takes_a_strip_and_not_its_box() {
     }
 }
 
+/// A track ends round at the end of its line, as it is drawn and as it is made.
+/// Two tracks that end beside each other leave a way between them that the
+/// square corners of their boxes would close.
 #[test]
-fn a_straight_track_still_takes_its_box() {
-    let reach = WIDTH + 2.0 * PourOptions::default().clearance.to_mm();
-    let mut world = with_track(p(10.0, 15.0), p(22.0, 15.0));
+fn a_straight_track_ends_round() {
+    let gap = PourOptions::default().clearance;
+    let reach = WIDTH + 2.0 * gap.to_mm();
+    let (from, to) = (p(10.0, 15.0), p(22.0, 15.0));
+    let mut world = with_track(from, to);
     for plane in planes(&mut world) {
-        assert!((lost(&plane) - (12.0 + reach) * reach).abs() < 1e-6);
-        assert!(plane.iter().all(|piece| piece.len() == 4), "rectangles");
+        assert_a_strip(lost(&plane), 12.0, reach);
+        let on = |x: f64, y: f64| plane.iter().any(|piece| convex_contains(piece, p(x, y)));
+        // The corner of its box, at 0.95 of the way out to either side, and the
+        // same distance straight on from its end.
+        let out = 0.95 * reach / 2.0;
+        for (x, side) in [(10.0 - out, -out), (22.0 + out, out)] {
+            assert!(on(x, 15.0 + side), "the corner is copper");
+            assert!(!on(x, 15.0), "the end is round and not cut short");
+        }
     }
+}
+
+/// That two holes are one hole turned: the sides of the round corners stand by
+/// the axes of the board and not by the land, so an edge of it may lie up to
+/// 0.02 mm further out when it is turned. A hole has no shorter edge round it
+/// than a round one of its area.
+fn assert_the_same(turned: f64, straight: f64) {
+    let round = 2.0 * (std::f64::consts::PI * straight).sqrt();
+    assert!(
+        (turned - straight).abs() < 0.02 * round,
+        "{turned} mm2 turned, {straight} mm2 not"
+    );
 }
 
 /// The land of a part turned by 45 degrees is the land it was, turned.
@@ -135,26 +175,19 @@ fn a_turned_pad_takes_what_it_takes_unturned() {
     let straight = taken(0.0);
     for degrees in [30.0, 45.0, 135.0] {
         for (turned, straight) in taken(degrees).iter().zip(straight) {
-            assert!(
-                (turned - straight).abs() < 0.001 * straight,
-                "{turned} mm2 at {degrees} degrees, {straight} mm2 at none"
-            );
+            assert_the_same(*turned, straight);
         }
     }
 }
 
 /// A round land is the same however its part is turned. Its box, turned by 45
-/// degrees and boxed again, was 1.41 times as wide. Turned, the boxes round two
-/// pins of a header run into each other, so less is taken and never more.
+/// degrees and boxed again, was 1.41 times as wide.
 #[test]
-fn a_round_pad_takes_no_more_when_its_part_is_turned() {
+fn a_round_pad_takes_the_same_when_its_part_is_turned() {
     let taken = |degrees: f64| planes(&mut with_part("PIN-HDR-1x2", degrees)).map(|p| lost(&p));
     for (turned, straight) in taken(45.0).iter().zip(taken(0.0)) {
         assert!(straight > 1.0, "the pins are in the pour: {straight}");
-        assert!(
-            *turned <= straight && *turned > 0.8 * straight,
-            "{turned} mm2 turned, {straight} mm2 not"
-        );
+        assert_the_same(*turned, straight);
     }
 }
 
@@ -166,5 +199,24 @@ fn the_corner_of_the_box_is_copper() {
         let on = |at: Point| plane.iter().any(|piece| convex_contains(piece, at));
         assert!(on(p(20.0, 10.0)) && on(p(12.0, 18.0)));
         assert!(!on(p(16.0, 14.0)), "on the track itself");
+    }
+}
+
+/// The gap round a pad of the pour's own net is as round as the pad. At one
+/// width for both gaps it is the hole the same pad leaves on another net.
+#[test]
+fn the_gap_round_a_round_pad_of_the_pour_is_round() {
+    let options = PourOptions {
+        clearance: Nm::from_mm(0.3),
+        thermal_gap: Nm::from_mm(0.3),
+        ..PourOptions::default()
+    };
+    let taken = |net| {
+        let mut world = with_part_on(net, "PIN-HDR-1x2", 0.0);
+        planes_by(&mut world, &options).map(|plane| lost(&plane))
+    };
+    for (own, foreign) in taken("GND").iter().zip(taken("SIG")) {
+        assert!(foreign > 1.0, "the pins are in the pour: {foreign}");
+        assert!((own - foreign).abs() < 1e-3, "{own} mm2, {foreign} mm2");
     }
 }

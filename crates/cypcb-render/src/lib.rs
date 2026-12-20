@@ -584,6 +584,9 @@ impl PcbEngine {
         self.world.set_footprints(self.footprint_lib.clone());
         self.world
             .rebuild_spatial_index_from_library(&self.footprint_lib);
+        // As `check` reads the file: what is open is asked of the copper KiCad
+        // fills, and KiCad fills a zone by what the zone states.
+        self.world.fill_pours_by(&parsed.pour_fills);
 
         // The copper the file already carries. Without it a routed board opens
         // as an unrouted one.
@@ -2380,19 +2383,20 @@ impl PcbEngine {
 
     /// The ratsnest: one line for each connection the copper still lacks.
     ///
-    /// The pieces come from [`cypcb_drc::rules::copper_pieces`], the function
-    /// `check` reports `net-split` from and the router routes between, so a
-    /// pad joined by a hand-drawn trace draws no line and a pad nothing
-    /// reaches draws one. This used to skip every net with a trace on it: a
-    /// net wired by hand from R1 to C1 showed no line to R2, which `check`
-    /// still reported unrouted.
+    /// The pieces come from [`cypcb_drc::rules::copper_pieces_filled`], the
+    /// function `check` reports `net-split` from, so a pad joined by a
+    /// hand-drawn trace draws no line and a pad nothing reaches draws one, and
+    /// so does a pad on the far side of a track that cuts its plane. This used to
+    /// skip every net with a trace on it: a net wired by hand from R1 to C1
+    /// showed no line to R2, which `check` still reported unrouted.
     ///
     /// The pieces of a net that hold a pad are joined by a shortest spanning
     /// tree over the nearest pads of each two pieces: one line fewer than
     /// there are pieces.
     fn collect_ratsnest(&mut self) -> Vec<RatsnestInfo> {
         let mut ratsnest: Vec<RatsnestInfo> = Vec::new();
-        for net in cypcb_drc::rules::copper_pieces(&mut self.world) {
+        let rules = DesignRules::from_constraints(&self.preset().constraints());
+        for net in cypcb_drc::rules::copper_pieces_filled(&mut self.world, &rules) {
             let pieces: Vec<Vec<Point>> = net
                 .pieces_with_pads()
                 .map(|piece| piece.pins.iter().map(|pin| pin.at).collect())
