@@ -85,7 +85,9 @@ fn corners(text: &str) -> Vec<(f64, f64)> {
             .unwrap_or(s.len());
         Some(s[..end].parse::<f64>().ok()? / scale)
     };
+    // A flash of a pad or a via is no corner of the pour.
     text.lines()
+        .filter(|line| line.ends_with("D01*") || line.ends_with("D02*"))
         .filter_map(|line| line.strip_prefix('X'))
         .filter_map(|rest| {
             let (x, y) = rest.split_once('Y')?;
@@ -121,6 +123,18 @@ fn with_islands(source: String, words: &str) -> String {
     let at = "(hatch edge 0.5)";
     assert_eq!(source.matches(at).count(), 1);
     source.replace(at, &format!("{at} {words}"))
+}
+
+/// `board` with no pads stated, at `clearance`, with `words` in its zone and
+/// the via beside it when they name it.
+fn poured(clearance: f64, words: &str) -> String {
+    let source = board("", clearance);
+    match words.split_once(VIA) {
+        Some((zone, _)) => {
+            with_islands(source, zone).replace("  (zone", &format!("  {VIA}\n  (zone"))
+        }
+        None => with_islands(source, words),
+    }
 }
 
 fn exported(name: &str, source: &str, handoff: bool) -> Vec<(f64, f64)> {
@@ -178,9 +192,14 @@ fn the_handoff_document_keeps_the_clearance_of_the_zone() {
 #[test]
 fn pour_island_asks_the_clearance_of_the_zone() {
     let keeps = "(island_removal_mode 1)";
-    for (clearance, words, reported) in [(0.2, keeps, false), (0.5, keeps, true), (0.5, "", false)]
-    {
-        let source = with_islands(board("", clearance), words);
+    let held = format!("{keeps} {VIA}");
+    for (clearance, words, reported) in [
+        (0.2, keeps, false),
+        (0.5, keeps, true),
+        (0.5, "", false),
+        (0.5, held.as_str(), false),
+    ] {
+        let source = poured(clearance, words);
         for source in [source.clone(), cut(source)] {
             let (_dir, file) = written("cypcb-pour-island", &source);
             let said = cypcb(&["check"], &file);
@@ -206,10 +225,7 @@ fn the_gerber_has_the_islands_the_zone_keeps() {
         (0.5, "(island_removal_mode 2) (island_area_min 10)", true),
         (0.5, VIA, true),
     ] {
-        let source = match words {
-            VIA => board("", clearance).replace("  (zone", &format!("  {VIA}\n  (zone")),
-            _ => with_islands(board("", clearance), words),
-        };
+        let source = poured(clearance, words);
         for source in [source.clone(), cut(source)] {
             let found = exported("cypcb-pour-islands", &source, false);
             let right = found.iter().any(|(x, _)| *x > 15.0);
