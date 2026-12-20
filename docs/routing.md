@@ -45,9 +45,9 @@ fewer, 50 other clearance rows, 75 pins on no copper, 10 nets in pieces, 31
 holes too near each other, 32 rows at the edge. The shorts that remain on them
 are in the files.
 
-The checker asks the largest clearance of a part's nets round every pad of the
-part, so `mains-sequencer` keeps 57 clearance rows round its relays, with every
-track at least its own class away from every pad
+The checker asks each pad for the clearance of its own net, and the router lays
+every track at least its own class and the pad's away from every pad, so
+`mains-sequencer` routes with no clearance row
 (`the_mains_board_keeps_each_class_from_the_pads_of_the_others`).
 
 ### Pours
