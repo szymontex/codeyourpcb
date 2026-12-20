@@ -16,7 +16,6 @@ use cypcb_core::pour::PourOptions;
 use cypcb_core::Nm;
 use cypcb_core::{Point, Rect};
 use cypcb_world::BoardWorld;
-use rstar::AABB;
 
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
@@ -94,27 +93,24 @@ impl DrcRule for PourIslandRule {
                     .ecs()
                     .get::<cypcb_world::components::Hatch>(entity)
                     .copied();
-                let filled =
-                    cypcb_world::copper::fill_zone(world, &library, layer, &zone, hatch, &options);
+                let filled = cypcb_world::copper::fill_pour(
+                    world,
+                    &library,
+                    layer,
+                    entity,
+                    (&zone, None, hatch),
+                    &options,
+                );
                 //
-                // A pour cut at a slant, or held to a board edge that is not
-                // square to the axes, comes back as convex pieces, and the
-                // pieces the cut spared stay rectangles. Rectangles and convex
-                // pieces are one sheet when they touch, so a pour made of both
-                // is measured as convex pieces throughout.
-                if filled.shapes.is_empty() && filled.spoke_shapes.is_empty() {
-                    if !filled.pieces.is_empty() {
-                        for island in unconnected_islands(&filled.pieces, &filled.spokes) {
-                            violations.push(DrcViolation::pour_island(entity, island));
-                        }
-                    }
-                } else {
-                    let (pieces, spokes) = as_shapes(&filled);
-                    if !pieces.is_empty() {
-                        for island in unconnected_island_shapes(&pieces, &spokes) {
-                            violations.push(DrcViolation::pour_island(entity, island));
-                        }
-                    }
+                // Rectangles and convex pieces are one sheet when they touch,
+                // so the fill is measured as convex pieces throughout, and a
+                // piece is reached by a spoke or by copper of its net.
+                let (pieces, mut joins) = as_shapes(&filled);
+                joins.extend(cypcb_world::copper::own_copper(
+                    world, &library, layer, zone.net,
+                ));
+                for island in unconnected_island_shapes(&pieces, &joins) {
+                    violations.push(DrcViolation::pour_island(entity, island));
                 }
             }
         }
@@ -122,13 +118,19 @@ impl DrcRule for PourIslandRule {
         // The pours drawn as a polygon.
         for &layer in &layers {
             for (entity, zone, outline) in cypcb_world::copper::outlined_pours(world, layer) {
-                let filled = cypcb_world::copper::fill_outlined_zone(
-                    world, &library, layer, &zone, &outline, &options,
+                let filled = cypcb_world::copper::fill_pour(
+                    world,
+                    &library,
+                    layer,
+                    entity,
+                    (&zone, Some(&outline), None),
+                    &options,
                 );
-                if filled.shapes.is_empty() {
-                    continue;
-                }
-                for island in unconnected_island_shapes(&filled.shapes, &filled.spoke_shapes) {
+                let (pieces, mut joins) = as_shapes(&filled);
+                joins.extend(cypcb_world::copper::own_copper(
+                    world, &library, layer, zone.net,
+                ));
+                for island in unconnected_island_shapes(&pieces, &joins) {
                     violations.push(DrcViolation::pour_island(entity, island));
                 }
             }
@@ -140,66 +142,31 @@ impl DrcRule for PourIslandRule {
 
 /// Group the pieces into sheets of touching copper and return the sheets no
 /// spoke reaches, each as one representative rectangle.
+#[cfg(test)]
 fn unconnected_islands(pieces: &[Rect], spokes: &[Rect]) -> Vec<Rect> {
-    islands(pieces, spokes, touches, |piece| *piece)
-}
-
-/// The same for a pour drawn as a polygon, whose pieces are convex rings.
-///
-/// Two pieces that meet at one corner are one sheet, as two rectangles that
-/// meet at one corner are: `touches` is closed, and so is
-/// `cypcb_core::pour_shape::shapes_touch`.
-fn unconnected_island_shapes(pieces: &[Vec<Point>], spokes: &[Vec<Point>]) -> Vec<Rect> {
-    islands(
-        pieces,
-        spokes,
-        |a, b| cypcb_core::pour_shape::shapes_touch(a, b),
-        |piece| cypcb_core::pour_shape::shape_bounds(piece),
-    )
-}
-
-fn islands<T>(
-    pieces: &[T],
-    spokes: &[T],
-    touches: impl Fn(&T, &T) -> bool,
-    bounds: impl Fn(&T) -> Rect,
-) -> Vec<Rect> {
-    // A spoke joins the pad to the plane, so the sheet it lands on is
-    // connected, and a spoke crossing several sheets joins them to each other.
-    // The spokes stand after the pieces, so the lowest index of a sheet is a
-    // piece wherever the sheet has one.
-    let shape = |index: usize| {
-        pieces
-            .get(index)
-            .unwrap_or_else(|| &spokes[index - pieces.len()])
+    let ring = |r: &Rect| {
+        vec![
+            r.min,
+            Point::new(r.max.x, r.min.y),
+            r.max,
+            Point::new(r.min.x, r.max.y),
+        ]
     };
-    let sheet_of = super::sheets::joined(
-        pieces.len() + spokes.len(),
-        |index| {
-            let b = bounds(shape(index));
-            AABB::from_corners([b.min.x.0, b.min.y.0], [b.max.x.0, b.max.y.0])
-        },
-        |i, j| touches(shape(i), shape(j)),
-    );
-    let mut connected = vec![false; pieces.len() + spokes.len()];
-    for sheet in &sheet_of[pieces.len()..] {
-        connected[*sheet] = true;
-    }
-    (0..pieces.len())
-        .filter(|index| sheet_of[*index] == *index && !connected[*index])
-        .map(|index| bounds(&pieces[index]))
-        .collect()
+    let pieces: Vec<Vec<Point>> = pieces.iter().map(ring).collect();
+    let spokes: Vec<Vec<Point>> = spokes.iter().map(ring).collect();
+    unconnected_island_shapes(&pieces, &spokes)
 }
 
-/// Whether two rectangles share any copper, edges included.
+/// The sheets of `pieces` none of `joins` reaches, each as the box of its
+/// first piece.
 ///
-/// Touching counts: the fill splits one sheet into rectangles that meet
-/// exactly, and copper that meets is copper that conducts.
-fn touches(a: &Rect, b: &Rect) -> bool {
-    a.min.x.0 <= b.max.x.0
-        && b.min.x.0 <= a.max.x.0
-        && a.min.y.0 <= b.max.y.0
-        && b.min.y.0 <= a.max.y.0
+/// Two pieces that meet at one corner, or along an edge, are one sheet: copper
+/// that meets is copper that conducts.
+fn unconnected_island_shapes(pieces: &[Vec<Point>], joins: &[Vec<Point>]) -> Vec<Rect> {
+    cypcb_world::copper::islands_among(pieces, joins)
+        .into_iter()
+        .map(|island| cypcb_core::pour_shape::shape_bounds(&pieces[island[0]]))
+        .collect()
 }
 
 #[cfg(test)]

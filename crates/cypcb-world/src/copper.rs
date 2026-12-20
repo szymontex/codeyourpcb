@@ -18,11 +18,12 @@ use cypcb_core::{Nm, Point, Rect};
 
 use crate::components::trace::{Trace, Via};
 use crate::components::zone::{
-    Hatch, PadsJoinedBy, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
+    Hatch, Islands, PadsJoinedBy, PourFill, PourJoins, PourPriority, SpokesRun, Zone, ZoneOutline,
 };
 use crate::components::{same_net, BoardEdge, KeepoutKind, Layer, NetId};
 use crate::footprint::{FootprintLibrary, PadDef};
 use crate::world::BoardWorld;
+use bevy_ecs::entity::Entity;
 
 /// The copper one pour becomes, as the rectangles that get made.
 ///
@@ -558,6 +559,209 @@ fn fill_ring_joined(
         spoke_shapes,
         ..FilledPour::default()
     }
+}
+
+/// Fill one pour by the figures its own file states, where it states them, and
+/// by `house` where it does not. The Gerber, the handoff document, `pour-island`
+/// and the screen make the copper of a pour by this; the least width is not
+/// taken out here.
+pub fn fill_pour(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    pour: Entity,
+    (zone, outline, hatch): (&Zone, Option<&ZoneOutline>, Option<Hatch>),
+    house: &PourOptions,
+) -> FilledPour {
+    let stated = world.ecs().get::<PourFill>(pour).copied();
+    let (options, joins) = match stated {
+        Some(fill) => (
+            PourOptions {
+                clearance: fill.clearance,
+                thermal_gap: fill.thermal_gap,
+                spoke_width: fill.spoke_width,
+                ..*house
+            },
+            (fill.joins, fill.spokes),
+        ),
+        None => (*house, (PourJoins::Spokes, SpokesRun::ByTheBoard)),
+    };
+    let filled = match outline {
+        Some(outline) => fill_ring_joined(world, library, layer, (zone, outline), &options, joins),
+        None => fill_box_joined(world, library, layer, (zone, hatch), &options, joins),
+    };
+    let least = match stated.map(|fill| fill.islands) {
+        None | Some(Islands::Kept) => return filled,
+        Some(Islands::Removed) => None,
+        Some(Islands::RemovedBelow(area)) => Some(i128::from(area) * 1_000_000),
+    };
+    without_islands(world, library, layer, zone.net, filled, least)
+}
+
+/// `filled` less every island in it smaller than `least` square nanometres, or
+/// every island at all.
+fn without_islands(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    net: Option<NetId>,
+    mut filled: FilledPour,
+    least: Option<i128>,
+) -> FilledPour {
+    let rings: Vec<Vec<Point>> = filled
+        .pieces
+        .iter()
+        .map(|piece| ring_of(*piece))
+        .chain(filled.shapes.iter().cloned())
+        .collect();
+    let mut joins: Vec<Vec<Point>> = filled
+        .spokes
+        .iter()
+        .map(|spoke| ring_of(*spoke))
+        .chain(filled.spoke_shapes.iter().cloned())
+        .collect();
+    joins.extend(own_copper(world, library, layer, net));
+    let mut gone = vec![false; rings.len()];
+    for island in islands_among(&rings, &joins) {
+        let area: i128 = island.iter().map(|at| area_of(&rings[*at])).sum();
+        if least.is_none_or(|least| area < least) {
+            for at in island {
+                gone[at] = true;
+            }
+        }
+    }
+    let count = filled.pieces.len();
+    let mut at = 0..;
+    filled.pieces.retain(|_| !gone[at.next().unwrap_or(0)]);
+    let mut at = count..;
+    filled.shapes.retain(|_| !gone[at.next().unwrap_or(0)]);
+    filled
+}
+
+/// The area a ring of corners closes, in square nanometres.
+fn area_of(ring: &[Point]) -> i128 {
+    let twice: i128 = ring
+        .iter()
+        .zip(ring.iter().cycle().skip(1))
+        .map(|(a, b)| i128::from(a.x.0) * i128::from(b.y.0) - i128::from(b.x.0) * i128::from(a.y.0))
+        .sum();
+    twice.abs() / 2
+}
+
+/// The sheets of touching copper among `pieces` that none of `joins` touches,
+/// each as the indices of its pieces with the lowest first.
+pub fn islands_among(pieces: &[Vec<Point>], joins: &[Vec<Point>]) -> Vec<Vec<usize>> {
+    use cypcb_core::pour_shape::{shape_bounds, shapes_touch};
+    // A join stands after the pieces, so the lowest index of a sheet is a
+    // piece wherever the sheet has one.
+    let shape = |index: usize| {
+        pieces
+            .get(index)
+            .unwrap_or_else(|| &joins[index - pieces.len()])
+    };
+    let sheet_of = joined(
+        pieces.len() + joins.len(),
+        |index| {
+            let b = shape_bounds(shape(index));
+            rstar::AABB::from_corners([b.min.x.0, b.min.y.0], [b.max.x.0, b.max.y.0])
+        },
+        |i, j| shapes_touch(shape(i), shape(j)),
+    );
+    let mut reached = vec![false; pieces.len() + joins.len()];
+    for sheet in &sheet_of[pieces.len()..] {
+        reached[*sheet] = true;
+    }
+    let mut islands: std::collections::BTreeMap<usize, Vec<usize>> = Default::default();
+    for (index, sheet) in sheet_of.iter().enumerate().take(pieces.len()) {
+        if !reached[*sheet] {
+            islands.entry(*sheet).or_default().push(index);
+        }
+    }
+    islands.into_values().collect()
+}
+
+/// The copper of `net` on `layer` that a pour of it stands on: its pads, its
+/// vias and its tracks, each as a ring of corners.
+pub fn own_copper(
+    world: &mut BoardWorld,
+    library: &FootprintLibrary,
+    layer: Layer,
+    net: Option<NetId>,
+) -> Vec<Vec<Point>> {
+    if net.is_none() {
+        return Vec::new();
+    }
+    let (_, pads) = copper_in_the_way(world, library, layer, net);
+    let mut own: Vec<Vec<Point>> = pads.iter().map(|pad| pad.copper.grown(Nm::ZERO)).collect();
+    let traces: Vec<Trace> = crate::in_build_order::<&Trace>(world.ecs_mut())
+        .into_iter()
+        .cloned()
+        .collect();
+    for trace in traces {
+        if trace.layer != layer || !same_net(trace.net_id, net) {
+            continue;
+        }
+        for (segment, width) in trace.strokes() {
+            let half = Nm(width.0 / 2);
+            own.extend(cypcb_core::pour_shape::segment_band(
+                segment.start,
+                segment.end,
+                half,
+            ));
+            for end in [segment.start, segment.end] {
+                own.push(Land::disc(end, half).grown(Nm::ZERO));
+            }
+        }
+    }
+    let vias: Vec<Via> = crate::in_build_order::<&Via>(world.ecs_mut())
+        .into_iter()
+        .copied()
+        .collect();
+    for via in vias.iter().filter(|via| same_net(via.net_id, net)) {
+        let radius = Nm(via.outer_diameter.0 / 2);
+        own.push(Land::disc(via.position, radius).grown(Nm::ZERO));
+    }
+    own
+}
+
+/// For each of `count` pieces the lowest index of a piece it is joined to.
+///
+/// A fill of a large board is thousands of pieces and each of them touches a
+/// few. They are asked in the order of their left sides, each against those
+/// that are not yet behind it.
+pub fn joined(
+    count: usize,
+    bounds: impl Fn(usize) -> rstar::AABB<[i64; 2]>,
+    touches: impl Fn(usize, usize) -> bool,
+) -> Vec<usize> {
+    fn root(parent: &mut [usize], mut at: usize) -> usize {
+        while parent[at] != at {
+            parent[at] = parent[parent[at]];
+            at = parent[at];
+        }
+        at
+    }
+    let boxes: Vec<rstar::AABB<[i64; 2]>> = (0..count).map(bounds).collect();
+    let mut order: Vec<usize> = (0..count).collect();
+    order.sort_by_key(|i| boxes[*i].lower()[0]);
+    let mut parent: Vec<usize> = (0..count).collect();
+    let mut open: Vec<usize> = Vec::new();
+    for i in order {
+        open.retain(|j| boxes[*j].upper()[0] >= boxes[i].lower()[0]);
+        for &j in &open {
+            let apart = boxes[i].lower()[1] > boxes[j].upper()[1]
+                || boxes[j].lower()[1] > boxes[i].upper()[1];
+            if apart {
+                continue;
+            }
+            let (a, b) = (root(&mut parent, i), root(&mut parent, j));
+            if a != b && touches(i, j) {
+                parent[a.max(b)] = a.min(b);
+            }
+        }
+        open.push(i);
+    }
+    (0..count).map(|i| root(&mut parent, i)).collect()
 }
 
 /// Fill one zone against the board it sits on.

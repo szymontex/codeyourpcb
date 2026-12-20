@@ -10,6 +10,7 @@ use cypcb_core::pour::PourOptions;
 use cypcb_core::pour_shape::{comes_within, shape_bounds, shapes_touch};
 use cypcb_core::{Nm, Point};
 use cypcb_world::components::{Hatch, PourFill, PourJoins, SpokesRun};
+pub(crate) use cypcb_world::copper::joined;
 use cypcb_world::copper::{middle_of_fill, FilledPour};
 use cypcb_world::{BoardWorld, Entity};
 use rstar::AABB;
@@ -113,6 +114,7 @@ fn fill_of(world: &BoardWorld, pour: Entity, rules: &DesignRules) -> PourFill {
             spoke_width: rules.thermal_relief_spoke_width,
             joins: PourJoins::Spokes,
             spokes: SpokesRun::ByTheBoard,
+            islands: cypcb_world::components::Islands::Kept,
         })
 }
 
@@ -200,46 +202,6 @@ pub(crate) fn sheets(world: &mut BoardWorld, rules: &DesignRules) -> BTreeMap<u3
             }));
     }
     sheets
-}
-
-/// For each of `count` pieces the lowest index of a piece it is joined to.
-///
-/// A fill of a large board is thousands of pieces and each of them touches a
-/// few. They are asked in the order of their left sides, each against those
-/// that are not yet behind it.
-pub(crate) fn joined(
-    count: usize,
-    bounds: impl Fn(usize) -> AABB<[i64; 2]>,
-    touches: impl Fn(usize, usize) -> bool,
-) -> Vec<usize> {
-    fn root(parent: &mut [usize], mut at: usize) -> usize {
-        while parent[at] != at {
-            parent[at] = parent[parent[at]];
-            at = parent[at];
-        }
-        at
-    }
-    let boxes: Vec<AABB<[i64; 2]>> = (0..count).map(bounds).collect();
-    let mut order: Vec<usize> = (0..count).collect();
-    order.sort_by_key(|i| boxes[*i].lower()[0]);
-    let mut parent: Vec<usize> = (0..count).collect();
-    let mut open: Vec<usize> = Vec::new();
-    for i in order {
-        open.retain(|j| boxes[*j].upper()[0] >= boxes[i].lower()[0]);
-        for &j in &open {
-            let apart = boxes[i].lower()[1] > boxes[j].upper()[1]
-                || boxes[j].lower()[1] > boxes[i].upper()[1];
-            if apart {
-                continue;
-            }
-            let (a, b) = (root(&mut parent, i), root(&mut parent, j));
-            if a != b && touches(i, j) {
-                parent[a.max(b)] = a.min(b);
-            }
-        }
-        open.push(i);
-    }
-    (0..count).map(|i| root(&mut parent, i)).collect()
 }
 
 /// A fill as convex pieces and spokes alone: its rectangles as the rings of

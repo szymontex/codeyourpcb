@@ -215,6 +215,20 @@ pub struct PourFill {
     pub joins: PourJoins,
     /// Which way the spokes of a pad run.
     pub spokes: SpokesRun,
+    /// What becomes of a piece of it that no copper of its net reaches.
+    pub islands: Islands,
+}
+
+/// What becomes of a piece of a pour that no copper of its net reaches, as a
+/// KiCad zone's `(island_removal_mode ...)` says.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Islands {
+    /// It stays, and `pour-island` reports it.
+    Kept,
+    /// It is taken out, which is what KiCad does when a zone says nothing.
+    Removed,
+    /// It is taken out when it is smaller than this many square micrometres.
+    RemovedBelow(u64),
 }
 
 /// Which way the spokes of a pad run.

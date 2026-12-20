@@ -13,7 +13,7 @@ use cypcb_drc::{run_drc, DesignRules, ViolationKind};
 use cypcb_world::components::trace::{Trace, TraceSegment, Via};
 use cypcb_world::components::zone::{PourFill, PourJoins, SpokesRun, Zone, ZoneKind, ZoneOutline};
 use cypcb_world::components::{
-    FootprintRef, Hatch, Layer, NetConnections, PadShape, PinConnection,
+    FootprintRef, Hatch, Islands, Layer, NetConnections, PadShape, PinConnection,
 };
 use cypcb_world::footprint::{Footprint, FootprintLibrary, PadDef};
 use cypcb_world::{BoardWorld, Entity, Position, RefDes, Rotation, Value};
@@ -144,6 +144,7 @@ const HOUSE: PourFill = PourFill {
     spoke_width: Nm(254_000),
     joins: PourJoins::Spokes,
     spokes: SpokesRun::ByTheBoard,
+    islands: Islands::Kept,
 };
 
 #[test]

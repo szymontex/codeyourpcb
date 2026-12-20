@@ -2202,12 +2202,12 @@ impl PcbEngine {
                     .ecs()
                     .get::<cypcb_world::components::Hatch>(entity)
                     .copied();
-                let filled = cypcb_world::copper::fill_zone(
+                let filled = cypcb_world::copper::fill_pour(
                     &mut self.world,
                     &library,
                     layer,
-                    &zone,
-                    hatch,
+                    entity,
+                    (&zone, None, hatch),
                     &options,
                 );
                 let rects: Vec<[i64; 4]> = filled
@@ -2234,17 +2234,19 @@ impl PcbEngine {
         // The pours drawn as a polygon, as the convex pieces the filler laid down.
         for &layer in &layers {
             let library = self.footprint_lib.clone();
-            for (_, zone, outline) in cypcb_world::copper::outlined_pours(&mut self.world, layer) {
+            for (entity, zone, outline) in
+                cypcb_world::copper::outlined_pours(&mut self.world, layer)
+            {
                 let net = zone
                     .net
                     .and_then(|id| self.world.net_name(id).map(|name| name.to_string()))
                     .unwrap_or_default();
-                let filled = cypcb_world::copper::fill_outlined_zone(
+                let filled = cypcb_world::copper::fill_pour(
                     &mut self.world,
                     &library,
                     layer,
-                    &zone,
-                    &outline,
+                    entity,
+                    (&zone, Some(&outline), None),
                     &options,
                 );
                 let polygons: Vec<Vec<[i64; 2]>> = filled
