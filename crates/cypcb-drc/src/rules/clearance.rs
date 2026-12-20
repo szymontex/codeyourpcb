@@ -339,12 +339,15 @@ impl DrcRule for ClearanceRule {
                 // The pair's requirement is the strictest thing either side
                 // asked for, never below the fab floor.
                 //
-                // A trace or via names one net. A component names several
-                // through its pins, and the spatial index boxes the whole
-                // component, so the strictest of its nets applies to all of it.
-                // That over-reports for a part with one high-voltage pin among
-                // many - and over-reporting a rule the design stated is the
-                // right way to be wrong, where staying silent is not.
+                // A trace or via names one net, and so does each pad of a
+                // part: a pad is asked for its own net's rule, against what
+                // the other side asks. Held to the strictest net of its part,
+                // every pad of `mains-sequencer`'s relays and connectors took
+                // the mains clearance, and 57 rows stood where every track was
+                // as far from each pad as the two nets ask. Only a part whose
+                // pads are not known is held to the strictest of its nets,
+                // which over-reports a rule the design stated - the right way
+                // to be wrong, where staying silent is not.
                 let stated = |net: Option<&NetId>, connections: Option<&Vec<NetId>>| -> Nm {
                     let single = net.and_then(|n| net_clearance.get(&n.id())).copied();
                     let many = connections
@@ -359,6 +362,12 @@ impl DrcRule for ClearanceRule {
                 let required = min_clearance
                     .max(stated(net_a, nc_a))
                     .max(stated(net_b, nc_b));
+                // What each side asks for by itself, the floor included; a
+                // pair asks the larger of its two.
+                let side_a_asks = min_clearance.max(stated(net_a, nc_a)).0;
+                let side_b_asks = min_clearance.max(stated(net_b, nc_b)).0;
+                let pad_asks =
+                    |pad: &PadBox| -> i64 { min_clearance.max(stated(pad.net.as_ref(), None)).0 };
 
                 let mut no_copper_in_reach = false;
                 // A pair with a teardrop in it is measured polygon against
@@ -388,6 +397,11 @@ impl DrcRule for ClearanceRule {
                                 ),
                                 (None, None) => unreachable!(),
                             };
+                        let poly_asks = if tear_a.is_some() {
+                            side_a_asks
+                        } else {
+                            side_b_asks
+                        };
                         let mut measured: Vec<Measured> = Vec::new();
                         if let Some(trace) = other_trace {
                             for seg in &trace.segments {
@@ -404,10 +418,11 @@ impl DrcRule for ClearanceRule {
                                     (d - seg.half_width).max(0),
                                     [run, (here, here)],
                                     None,
+                                    required.0,
                                 ));
                             }
                         } else if let Some(other_poly) = other {
-                            measured.push(at_a_point(poly.to_polygon(other_poly)));
+                            measured.push(at_a_point(poly.to_polygon(other_poly), required.0));
                         } else {
                             match copper_of(other_idx, poly_layers, poly_net) {
                                 Some(pads) if pads.is_empty() => no_copper_in_reach = true,
@@ -420,12 +435,14 @@ impl DrcRule for ClearanceRule {
                                             d,
                                             [(here, here); 2],
                                             Some(pad.copper.core.lower()),
+                                            poly_asks.max(pad_asks(pad)),
                                         ));
                                     }
                                 }
                                 None => {
                                     measured.push(at_a_point(
                                         poly.to_copper(&shape_of(other_idx, other_box)),
+                                        required.0,
                                     ));
                                 }
                             }
@@ -480,7 +497,7 @@ impl DrcRule for ClearanceRule {
                                     } else {
                                         [(s.0, s.0); 2]
                                     };
-                                    (at, (seg_dist - copper).max(0), pieces, None)
+                                    (at, (seg_dist - copper).max(0), pieces, None, required.0)
                                 })
                                 .collect()
                         }
@@ -491,12 +508,12 @@ impl DrcRule for ClearanceRule {
                                 Vec::new()
                             }
                             Some(pads) => {
-                                per_segment_to_copper(t, &copper_of_pads(&pads), required.0)
+                                per_segment_to_copper(t, &asked(&pads, pad_asks), side_a_asks)
                             }
                             None => per_segment_to_copper(
                                 t,
-                                &[&shape_of(b_idx, &candidate.envelope)],
-                                required.0,
+                                &[(&shape_of(b_idx, &candidate.envelope), side_b_asks)],
+                                side_a_asks,
                             ),
                         },
                         (None, Some(t)) => match copper_of(a_idx, candidate.layer_mask, net_b) {
@@ -505,12 +522,12 @@ impl DrcRule for ClearanceRule {
                                 Vec::new()
                             }
                             Some(pads) => {
-                                per_segment_to_copper(t, &copper_of_pads(&pads), required.0)
+                                per_segment_to_copper(t, &asked(&pads, pad_asks), side_b_asks)
                             }
                             None => per_segment_to_copper(
                                 t,
-                                &[&shape_of(a_idx, &entry.envelope)],
-                                required.0,
+                                &[(&shape_of(a_idx, &entry.envelope), side_a_asks)],
+                                side_b_asks,
                             ),
                         },
                         // Neither is a trace: vias and pads. A component stands for
@@ -518,44 +535,46 @@ impl DrcRule for ClearanceRule {
                         // box. A via leaves out the pads on its own net, as a trace
                         // does: a via dropped onto its own pin is a join, and
                         // measured against that pin it read as a short.
-                        (None, None) => vec![at_a_point({
+                        (None, None) => vec![{
                             let a_boxes = copper_of(a_idx, candidate.layer_mask, net_b);
                             let b_boxes = copper_of(b_idx, entry.layer_mask, net_a);
                             if a_boxes.as_ref().is_some_and(|p| p.is_empty())
                                 || b_boxes.as_ref().is_some_and(|p| p.is_empty())
                             {
                                 no_copper_in_reach = true;
-                                (Point::ORIGIN, i64::MAX)
+                                at_a_point((Point::ORIGIN, i64::MAX), required.0)
                             } else {
                                 match (a_boxes, b_boxes) {
                                     // Two components: pad against pad, skipping the
                                     // pairs that are meant to touch - two pads of
                                     // the same net, which is a deliberate join.
                                     (Some(a_pads), Some(b_pads)) => {
-                                        let pairs = nearest_pad_pair(&a_pads, &b_pads);
+                                        let pairs = nearest_pad_pair(&a_pads, &b_pads, pad_asks);
                                         match pairs {
-                                            Some(found) => found,
+                                            Some((at, distance, asks)) => {
+                                                at_a_point((at, distance), asks)
+                                            }
                                             None => {
                                                 no_copper_in_reach = true;
-                                                (Point::ORIGIN, i64::MAX)
+                                                at_a_point((Point::ORIGIN, i64::MAX), required.0)
                                             }
                                         }
                                     }
                                     (Some(a_pads), None) => nearest_pair(
-                                        &copper_of_pads(&a_pads),
-                                        &[&shape_of(b_idx, &candidate.envelope)],
+                                        &asked(&a_pads, pad_asks),
+                                        &[(&shape_of(b_idx, &candidate.envelope), side_b_asks)],
                                     ),
                                     (None, Some(b_pads)) => nearest_pair(
-                                        &[&shape_of(a_idx, &entry.envelope)],
-                                        &copper_of_pads(&b_pads),
+                                        &[(&shape_of(a_idx, &entry.envelope), side_a_asks)],
+                                        &asked(&b_pads, pad_asks),
                                     ),
                                     (None, None) => nearest_pair(
-                                        &[&shape_of(a_idx, &entry.envelope)],
-                                        &[&shape_of(b_idx, &candidate.envelope)],
+                                        &[(&shape_of(a_idx, &entry.envelope), side_a_asks)],
+                                        &[(&shape_of(b_idx, &candidate.envelope), side_b_asks)],
                                     ),
                                 }
                             }
-                        })],
+                        }],
                     }
                 };
 
@@ -569,8 +588,8 @@ impl DrcRule for ClearanceRule {
                 // a different order is a different line of the report -
                 // measured on stm32_breakout, 308 violations both runs and 152
                 // printed lines different before pairs were ordered.
-                for (at, distance, stretch, pad) in contacts {
-                    if distance >= required.0 {
+                for (at, distance, stretch, pad, asks) in contacts {
+                    if distance >= asks {
                         continue;
                     }
                     let (side_a, side_b) = (side_a.at_pad(pad), side_b.at_pad(pad));
@@ -584,7 +603,7 @@ impl DrcRule for ClearanceRule {
                         entities,
                         at,
                         distance,
-                        required,
+                        required: Nm(asks),
                         reach,
                         stretch,
                     });
@@ -684,14 +703,15 @@ type Stretch = ([i64; 2], [i64; 2]);
 
 /// One contact as measured, before it is known to be a violation: where, how
 /// far, the stretch of copper that is too close, and the pad it was measured
-/// against when the other side is a part.
-type Measured = (Point, i64, [Stretch; 2], Option<[i64; 2]>);
+/// against when the other side is a part, and the clearance the two pieces
+/// that met there ask for.
+type Measured = (Point, i64, [Stretch; 2], Option<[i64; 2]>, i64);
 
 /// A contact measured between two pieces that are not traces, which has a
 /// point and nothing along it.
-fn at_a_point((at, distance): (Point, i64)) -> Measured {
+fn at_a_point((at, distance): (Point, i64), asks: i64) -> Measured {
     let p = [at.x.0, at.y.0];
-    (at, distance, [(p, p); 2], None)
+    (at, distance, [(p, p); 2], None, asks)
 }
 
 /// The part of `segment` where `distance` stays under `limit`.
@@ -986,9 +1006,10 @@ pub(crate) fn pad_copper(
     }
 }
 
-/// The copper out of a list of pads, once the net filtering is done.
-fn copper_of_pads<'a>(pads: &[&'a PadBox]) -> Vec<&'a Copper> {
-    pads.iter().map(|pad| &pad.copper).collect()
+/// The copper out of a list of pads, once the net filtering is done, each with
+/// the clearance its own net asks for.
+fn asked<'a>(pads: &[&'a PadBox], asks: impl Fn(&PadBox) -> i64) -> Vec<(&'a Copper, i64)> {
+    pads.iter().map(|pad| (&pad.copper, asks(pad))).collect()
 }
 
 /// Copper as the checker measures it: a box grown by a radius.
@@ -1256,9 +1277,18 @@ impl EntryCopper {
 /// nothing: a pad on the top and a pad under it on the bottom have the whole
 /// board between them.
 ///
+/// The pair that comes nearest to what its two nets ask for, with where it is,
+/// how far apart and what they ask: on a part with a mains pin beside a logic
+/// pin the two pads nearest each other need not be the pair that breaks a rule.
+/// Where every pad asks the same, that is the nearest pair.
+///
 /// `None` when no pair is left, which means the two parts have no copper that
 /// could short.
-fn nearest_pad_pair(a: &[&PadBox], b: &[&PadBox]) -> Option<(Point, i64)> {
+fn nearest_pad_pair(
+    a: &[&PadBox],
+    b: &[&PadBox],
+    asks: impl Fn(&PadBox) -> i64,
+) -> Option<(Point, i64, i64)> {
     a.iter()
         .flat_map(|pad_a| b.iter().map(move |pad_b| (pad_a, pad_b)))
         .filter(|(pad_a, pad_b)| pad_a.layer_mask & pad_b.layer_mask != 0)
@@ -1273,24 +1303,30 @@ fn nearest_pad_pair(a: &[&PadBox], b: &[&PadBox]) -> Option<(Point, i64)> {
                     aabb_center(&pad_b.copper.core),
                 ),
                 copper_distance(&pad_a.copper, &pad_b.copper),
+                asks(pad_a).max(asks(pad_b)),
             )
         })
-        .min_by_key(|(_, distance)| *distance)
+        .min_by_key(|&(_, distance, asks)| (distance.saturating_sub(asks), distance))
 }
 
-/// Closest approach between two sets of copper, and where it happens.
-fn nearest_pair(a: &[&Copper], b: &[&Copper]) -> (Point, i64) {
+/// Of two sets of copper, each piece with the clearance it asks for, the pair
+/// that comes nearest to what the two ask, as `nearest_pad_pair` picks it.
+fn nearest_pair(a: &[(&Copper, i64)], b: &[(&Copper, i64)]) -> Measured {
     a.iter()
-        .flat_map(|copper_a| {
-            b.iter().map(move |copper_b| {
+        .flat_map(|&(copper_a, asks_a)| {
+            b.iter().map(move |&(copper_b, asks_b)| {
                 (
                     midpoint(aabb_center(&copper_a.core), aabb_center(&copper_b.core)),
                     copper_distance(copper_a, copper_b),
+                    asks_a.max(asks_b),
                 )
             })
         })
-        .min_by_key(|(_, distance)| *distance)
-        .unwrap_or((Point::ORIGIN, i64::MAX))
+        .min_by_key(|&(_, distance, asks)| (distance.saturating_sub(asks), distance))
+        .map_or(
+            at_a_point((Point::ORIGIN, i64::MAX), 0),
+            |(at, distance, asks)| at_a_point((at, distance), asks),
+        )
 }
 
 /// Create a canonical pair ordering to avoid duplicate checks.
@@ -1563,27 +1599,33 @@ fn lower_end_first(segment: &TraceLine) -> Stretch {
 }
 
 /// Every segment of `trace` against every piece of copper its own copper comes
-/// nearer than `required` to, with the gap and the stretch of the segment that
-/// is that near.
+/// nearer to than the two ask for - the larger of what the trace asks,
+/// `trace_asks`, and what the piece asks beside it - with the gap and the
+/// stretch of the segment that is that near.
 ///
 /// Every piece, not the nearest one. A segment running past two pads of a
 /// connector too close to both is two gaps, and measured against its nearest
 /// pad only it reported one - until a vertex in the middle of it split the
 /// segment in two, and each half found its own pad: `CC1` against J1 on
 /// `esp32_starter`, one row whole and two in halves.
-fn per_segment_to_copper(trace: &TraceData, copper: &[&Copper], required: i64) -> Vec<Measured> {
+fn per_segment_to_copper(
+    trace: &TraceData,
+    copper: &[(&Copper, i64)],
+    trace_asks: i64,
+) -> Vec<Measured> {
     let mut out = Vec::new();
     for seg in &trace.segments {
         let s = lower_end_first(seg);
-        let limit = required + seg.half_width;
-        for piece in copper {
+        for &(piece, piece_asks) in copper {
+            let asks = trace_asks.max(piece_asks);
+            let limit = asks + seg.half_width;
             let (at, distance) = segment_to_copper_distance(s.0, s.1, piece);
             if distance >= limit {
                 continue;
             }
             let run = stretch(s, limit, |p| copper_distance(&Copper::circle(p, 0), piece));
             let gap = (distance - seg.half_width).max(0);
-            out.push((at, gap, [run; 2], Some(piece.core.lower())));
+            out.push((at, gap, [run; 2], Some(piece.core.lower()), asks));
         }
     }
     out

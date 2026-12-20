@@ -239,9 +239,11 @@ fn a_net_keeps_the_clearance_the_design_gives_it() {
     }
 }
 
-/// A relay has its coil and its mains contacts in one part. The checker asks
-/// the largest clearance of any of the part's nets round all of its pads, so
-/// here each pad is measured with the clearance of its own net.
+/// A relay has its coil and its mains contacts in one part. Each pad is
+/// measured with the clearance of its own net, here and by the checker, which
+/// finds no clearance row on the routed board. While it asked the largest
+/// clearance of any of the part's nets round all of its pads, it found rows
+/// round the relays where every track kept its class.
 #[test]
 fn the_mains_board_keeps_each_class_from_the_pads_of_the_others() {
     let file = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../examples/mains-sequencer.cypcb");
@@ -252,8 +254,12 @@ fn the_mains_board_keeps_each_class_from_the_pads_of_the_others() {
     let mut library = FootprintLibrary::new();
     let synced = cypcb_world::sync_ast_to_world(&parsed.value, &source, &mut world, &mut library);
     assert!(synced.errors.is_empty(), "{:?}", synced.errors);
-    let (result, _) = routed(&mut world, &library);
+    let (result, counts) = routed(&mut world, &library);
     assert_eq!(result.status, RoutingStatus::Complete);
+    assert_eq!(
+        counts[0], 0,
+        "the checker finds a clearance row the router laid"
+    );
 
     let rules = ruleset_for_world(RulesPreset::JlcpcbStandard2Layer, &world);
     let needed = |net: NetId| rules.constraints_for_net(net.id()).min_clearance.0;
