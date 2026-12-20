@@ -350,6 +350,11 @@ export const BLOCK_PROPERTIES: Record<string, { label: string; snippet: string; 
     { label: 'radius', snippet: 'radius ${1:3}mm', detail: 'How tightly the board is folded here' },
     { label: 'hatch', snippet: 'hatch ${1:0.3}mm pitch ${2:1}mm', detail: 'Fill this pour as a mesh rather than a sheet' },
     { label: 'priority', snippet: 'priority ${1:1}', detail: 'The higher of two pours over the same ground keeps it' },
+    { label: 'clearance', snippet: 'clearance ${1:0.5}mm', detail: 'What the pour keeps from copper of another net' },
+    { label: 'min_width', snippet: 'min_width ${1:0.25}mm', detail: 'Copper narrower than this is not poured' },
+    { label: 'thermal', snippet: 'thermal ${1:0.5}mm spoke ${2:0.5}mm', detail: 'The gap round a pad of the pour\'s net, and the spokes across it' },
+    { label: 'pads', snippet: 'pads ${1|spokes,spokes_on_drilled,solid,none|}', detail: 'How the pour joins the pads of its own net' },
+    { label: 'islands', snippet: 'islands ${1|kept,removed,below 10|}', detail: 'What becomes of a piece of the pour no copper of its net reaches' },
   ],
 };
 

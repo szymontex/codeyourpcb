@@ -455,6 +455,11 @@ const TYPES: &[(&str, Carried)] = &[
         "cypcb_world::components::zone::PourPriority",
         Carried::Written,
     ),
+    // `clearance`, `min_width`, `thermal`, `pads` and `islands` of a pour.
+    (
+        "cypcb_world::components::zone::PourStated",
+        Carried::Written,
+    ),
     ("cypcb_world::components::zone::Stitched", Carried::Written),
     (
         "cypcb_world::components::zone::StitchPitch",
