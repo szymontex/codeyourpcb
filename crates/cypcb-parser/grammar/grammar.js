@@ -689,6 +689,7 @@ module.exports = grammar({
       optional(field('drill', $.drill_spec)),
       optional(field('corner', $.corner_spec)),
       optional(field('mask', $.mask_spec)),
+      optional(field('clearance', $.pad_clearance_spec)),
     ),
 
     // `drill 0.9mm` is a round hole; `drill 2.4mm x 1.0mm` is a slot, milled
@@ -716,6 +717,13 @@ module.exports = grammar({
     // hand-soldered joint has to wet - and 124 of the 2623 pads in this
     // repository's KiCad files ask for one.
     mask_spec: $ => seq('mask', field('margin', $.dimension)),
+
+    // `clearance 0.25mm` is how far other copper keeps from this pad, when the
+    // pad asks for its own figure instead of its net's. KiCad writes
+    // `(clearance 0.25)` inside a pad, or inside a footprint for each pad that
+    // states none, and 12 of the 132 KiCad boards the checker is compared on
+    // state one on a footprint, 16 on 69 pads.
+    pad_clearance_spec: $ => seq('clearance', field('distance', $.dimension)),
 
     pad_shape: $ => choice('rect', 'circle', 'roundrect', 'oblong'),
 

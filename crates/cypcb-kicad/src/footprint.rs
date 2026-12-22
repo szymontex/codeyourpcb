@@ -29,7 +29,9 @@ use cypcb_world::footprint::{Footprint, PadDef, PlacementOrigin};
 use symbolic_expressions::Sexp;
 use thiserror::Error;
 
-use crate::pcb_parser::{find_xy_child, get_string, list_name, parse_pad, NetIndex};
+use crate::pcb_parser::{
+    find_xy_child, get_string, list_name, parse_pad, stated_clearance, NetIndex,
+};
 
 /// Errors that can occur during KiCad footprint import.
 #[derive(Error, Debug)]
@@ -140,6 +142,8 @@ fn footprint_from_sexp(sexp: &Sexp) -> Result<(Footprint, Vec<String>), KicadImp
     let mut pads = Vec::new();
     let mut description = String::new();
     let mut courtyard_bounds: Option<Rect> = None;
+    // What other copper keeps from those pads that do not say it themselves.
+    let mut footprint_clearance: Option<Nm> = None;
 
     for child in list.iter().skip(2) {
         match list_name(child).as_deref() {
@@ -148,6 +152,7 @@ fn footprint_from_sexp(sexp: &Sexp) -> Result<(Footprint, Vec<String>), KicadImp
                     description = items.get(1).and_then(get_string).unwrap_or_default();
                 }
             }
+            Some("clearance") => footprint_clearance = stated_clearance(child),
             Some("pad") => {
                 if let Some(pad) = read_pad(child)? {
                     pads.push(pad);
@@ -165,6 +170,9 @@ fn footprint_from_sexp(sexp: &Sexp) -> Result<(Footprint, Vec<String>), KicadImp
         }
     }
 
+    for pad in pads.iter_mut().filter(|pad| pad.clearance.is_none()) {
+        pad.clearance = footprint_clearance;
+    }
     let bounds = calculate_pad_bounds(&pads);
     let (placement_origin, placement_note) = placement_origin_of(list, &name);
 
@@ -297,6 +305,7 @@ fn read_pad(pad: &Sexp) -> Result<Option<PadDef>, KicadImportError> {
         slot: parsed.slot,
         layers: parsed.layers,
         mask_margin: parsed.mask_margin,
+        clearance: parsed.clearance,
         // A footprint file has no part around it: the angle it states is the
         // pad's turn inside the footprint, as it is.
         rotation: parsed.angle,

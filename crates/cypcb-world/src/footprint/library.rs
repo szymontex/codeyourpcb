@@ -31,6 +31,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
 ///     mask_margin: None,
+///     clearance: None,
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -45,6 +46,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::BottomCopper],
 ///     mask_margin: None,
+///     clearance: None,
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -95,6 +97,22 @@ pub struct PadDef {
     /// `viewer/svg-pcb/kicad-components`. Dropped until now, so those pads
     /// were exported with the board's figure instead of their own.
     pub mask_margin: Option<Nm>,
+    /// How far other copper has to keep from this pad, when the pad or its
+    /// footprint states its own figure.
+    ///
+    /// `None` is the ordinary case: the pad asks what its net asks, and the
+    /// board's floor below that. KiCad writes `(clearance 0.25)` inside a pad,
+    /// or inside a footprint for every pad that states none, and the figure
+    /// stands in for the net's: "a blank pad clearance will cause the pad
+    /// clearance to be inherited from any clearance override set on the
+    /// footprint, or the board's design rules and netclass rules if the
+    /// footprint clearance is also empty" (KiCad 9 manual, pad properties).
+    /// Two pieces of copper keep the larger of what each asks, and no figure
+    /// goes under the board's floor.
+    ///
+    /// Measured 2026-12-22 on the 132 KiCad boards the checker is compared
+    /// on: 12 state one on a footprint, 16 on 69 pads.
+    pub clearance: Option<Nm>,
     /// How far this pad is turned inside its footprint, before the part is
     /// turned on the board.
     ///
@@ -1023,6 +1041,7 @@ pub fn mirrored_to_bottom(footprint: &Footprint) -> Footprint {
                 slot: None,
                 layers: pad.layers.iter().map(|layer| flip(*layer)).collect(),
                 mask_margin: None,
+                clearance: None,
                 // A mirror runs a turn the other way.
                 rotation: Rotation((-pad.rotation.0).rem_euclid(360_000)),
                 // The flip runs the offset the same way it runs the position.
@@ -1271,6 +1290,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
         assert!(smd.is_smd());
@@ -1286,6 +1306,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
         assert!(!tht.is_smd());
@@ -1372,6 +1393,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
+            clearance: None,
             rotation,
         }
     }

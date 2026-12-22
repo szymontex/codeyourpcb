@@ -76,6 +76,7 @@ fn chip_footprint(
                 slot: None,
                 layers: smd_layers.clone(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -88,6 +89,7 @@ fn chip_footprint(
                 slot: None,
                 layers: smd_layers,
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
         ],

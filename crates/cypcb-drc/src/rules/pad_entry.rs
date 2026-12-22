@@ -945,6 +945,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         }
     }
@@ -1208,6 +1209,7 @@ mod tests {
                     slot: None,
                     layers,
                     mask_margin: None,
+                    clearance: None,
                     rotation: Rotation::ZERO,
                 }],
                 ..base
@@ -1690,6 +1692,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: turn,
         };
         let at = Point::from_mm(10.0, 10.0);

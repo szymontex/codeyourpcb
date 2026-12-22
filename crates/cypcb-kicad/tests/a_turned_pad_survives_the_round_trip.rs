@@ -40,6 +40,7 @@ fn footprint(name: &str, turn: Rotation) -> Footprint {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: turn,
         }],
         bounds: body,

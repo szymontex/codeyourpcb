@@ -1255,9 +1255,35 @@
     }
   },
   {
+    "type": "pad_clearance_spec",
+    "named": true,
+    "fields": {
+      "distance": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "pad_definition",
     "named": true,
     "fields": {
+      "clearance": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pad_clearance_spec",
+            "named": true
+          }
+        ]
+      },
       "corner": {
         "multiple": false,
         "required": false,

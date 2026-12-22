@@ -40,6 +40,7 @@ fn chip() -> Footprint {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
         mask_margin: None,
+        clearance: None,
         rotation: Rotation::ZERO,
     };
     let body = Rect::from_center_size(Point::ORIGIN, (Nm::from_mm(2.9), Nm::from_mm(1.45)));

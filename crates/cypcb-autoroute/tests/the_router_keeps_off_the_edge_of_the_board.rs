@@ -66,6 +66,7 @@ fn board(pads: &[(f64, f64)]) -> (BoardWorld, FootprintLibrary) {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             }],
         }

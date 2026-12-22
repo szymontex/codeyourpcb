@@ -1462,6 +1462,9 @@ fn parse_footprint(
     let mut side = Side::Top;
     // How a pour joins those of its pads that do not say it themselves.
     let mut joined_by = None;
+    // What other copper keeps from those of its pads that do not say it
+    // themselves.
+    let mut footprint_clearance: Option<Nm> = None;
 
     let children = if elements.is_empty() {
         &[][..]
@@ -1517,6 +1520,7 @@ fn parse_footprint(
                     }
                 }
                 "zone_connect" => joined_by = zone_connect(child),
+                "clearance" => footprint_clearance = stated_clearance(child),
                 "pad" => {
                     if let Ok(list) = child.list() {
                         if let Some(pad) = parse_pad(&list[1..], kicad_net_map)? {
@@ -1582,6 +1586,7 @@ fn parse_footprint(
                 slot: p.slot,
                 layers: p.layers.clone(),
                 mask_margin: None,
+                clearance: p.clearance.or(footprint_clearance),
                 // "The pad angle in the file is a board frame absolute value. If
                 // it is missing, the pad is axis aligned regardless of the parent
                 // footprint orientation" - KiCad's board reader,
@@ -1673,6 +1678,18 @@ fn parse_footprint(
 
 /// `(zone_connect n)` of a pad or of a footprint: how a pour is to join it,
 /// whatever the zone says.
+/// The figure of a `(clearance C)` written in a pad or a footprint.
+///
+/// None of the 132 KiCad boards the checker is compared on, written by KiCad
+/// 6 to 10, states `0`: a pad or footprint with no figure of its own is left
+/// out of the file. So a figure that is written is taken as written, `0`
+/// included, which is what it means from KiCad 9 on.
+pub(crate) fn stated_clearance(element: &Sexp) -> Option<Nm> {
+    let list = element.list().ok()?;
+    let mm = list.get(1).and_then(get_f64)?;
+    (mm >= 0.0).then(|| Nm::from_mm(mm))
+}
+
 fn zone_connect(element: &Sexp) -> Option<PourJoins> {
     match element.list().ok()?.get(1).and_then(get_f64)? as i64 {
         0 => Some(PourJoins::Nothing),
@@ -1724,6 +1741,10 @@ pub(crate) struct ParsedPad {
     pub(crate) net_id: Option<NetId>,
     /// The mask opening this pad asks for, when it asks for its own.
     pub(crate) mask_margin: Option<Nm>,
+    /// What other copper keeps from this pad, when the pad states its own
+    /// `(clearance)`. A footprint's figure is given to the pads that state none
+    /// where the footprint is read.
+    pub(crate) clearance: Option<Nm>,
     /// The shape the file stated, when this importer had no word for it.
     pub(crate) approximated_from: Option<String>,
     /// The third number of the pad's `(at x y angle)`, `ZERO` when the file
@@ -1881,6 +1902,7 @@ pub(crate) fn parse_pad(
     let mut layers: Vec<Layer> = Vec::new();
     let mut net_id: Option<NetId> = None;
     let mut mask_margin: Option<Nm> = None;
+    let mut clearance: Option<Nm> = None;
     let mut joined_by = None;
     let mut angle = Rotation::ZERO;
     let mut shape_offset: Option<Point> = None;
@@ -1986,6 +2008,9 @@ pub(crate) fn parse_pad(
                         }
                     }
                 }
+                // What other copper keeps from this pad, in place of what its
+                // net asks; see `PadDef::clearance`.
+                "clearance" => clearance = stated_clearance(prop),
                 _ => {}
             }
         }
@@ -2024,6 +2049,7 @@ pub(crate) fn parse_pad(
         layers,
         net_id,
         mask_margin,
+        clearance,
         approximated_from,
         angle,
         shape_offset,

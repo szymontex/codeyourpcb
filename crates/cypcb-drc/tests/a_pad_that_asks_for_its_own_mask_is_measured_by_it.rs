@@ -39,6 +39,7 @@ fn board(margin: Option<Nm>) -> BoardWorld {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
         mask_margin: margin,
+        clearance: None,
         rotation: Rotation::ZERO,
     };
 

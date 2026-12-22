@@ -49,6 +49,7 @@ fn board(
                 slot: None,
                 layers,
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             }],
         }

@@ -61,6 +61,7 @@ fn board(
                 slot: None,
                 layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
                 mask_margin: None,
+                clearance: None,
                 rotation: own,
             }],
             bounds: body,

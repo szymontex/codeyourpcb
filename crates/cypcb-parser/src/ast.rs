@@ -1034,6 +1034,14 @@ pub struct PadDef {
     /// importer has read it since 2026-08-31; without this the figure survived
     /// an import and not a save.
     pub mask_margin: Option<Dimension>,
+    /// How far other copper keeps from this pad, when the pad asks for its own
+    /// figure instead of its net's.
+    ///
+    /// `clearance 0.25mm`. None is the ordinary case, a pad that asks what its
+    /// net asks. KiCad writes `(clearance 0.25)` inside a pad, or inside a
+    /// footprint for each pad that states none; `from-kicad` gives each pad
+    /// the figure it ends up with.
+    pub clearance: Option<Dimension>,
     /// How far the pad is turned inside its footprint, when the design turns
     /// it.
     ///

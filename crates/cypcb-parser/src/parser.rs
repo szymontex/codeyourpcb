@@ -1256,6 +1256,13 @@ impl CypcbParser {
             None => None,
         };
 
+        // `clearance 0.25mm`, the same field the hand reader takes.
+        let clearance = match get_child_by_field(node, "clearance") {
+            Some(spec) => get_child_by_field(&spec, "distance")
+                .and_then(|n| self.convert_dimension(source, &n, errors)),
+            None => None,
+        };
+
         // `rotate 90`, the same field the hand reader takes: the pad's turn
         // inside its footprint.
         let rotation = get_child_by_field(node, "rotation")
@@ -1272,6 +1279,7 @@ impl CypcbParser {
             drill_height,
             corner_ratio,
             mask_margin,
+            clearance,
             rotation,
             span: span_of(node),
         })

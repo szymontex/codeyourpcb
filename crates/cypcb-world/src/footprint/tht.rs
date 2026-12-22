@@ -68,6 +68,7 @@ pub fn axial_300mil() -> Footprint {
                 slot: None,
                 layers: tht_layers(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -80,6 +81,7 @@ pub fn axial_300mil() -> Footprint {
                 slot: None,
                 layers: tht_layers(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
         ],
@@ -136,6 +138,7 @@ pub fn dip8() -> Footprint {
             slot: None,
             layers: tht_layers(),
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         });
     }
@@ -154,6 +157,7 @@ pub fn dip8() -> Footprint {
             slot: None,
             layers: tht_layers(),
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         });
     }
@@ -202,6 +206,7 @@ pub fn pin_header_1x2() -> Footprint {
                 slot: None,
                 layers: tht_layers(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -214,6 +219,7 @@ pub fn pin_header_1x2() -> Footprint {
                 slot: None,
                 layers: tht_layers(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             },
         ],

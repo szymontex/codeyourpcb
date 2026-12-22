@@ -2381,6 +2381,22 @@
               "type": "BLANK"
             }
           ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "clearance",
+              "content": {
+                "type": "SYMBOL",
+                "name": "pad_clearance_spec"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
         }
       ]
     },
@@ -2457,6 +2473,23 @@
         {
           "type": "FIELD",
           "name": "margin",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        }
+      ]
+    },
+    "pad_clearance_spec": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "clearance"
+        },
+        {
+          "type": "FIELD",
+          "name": "distance",
           "content": {
             "type": "SYMBOL",
             "name": "dimension"

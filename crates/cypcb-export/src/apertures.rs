@@ -307,6 +307,7 @@ impl ApertureManager {
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper],
 ///     mask_margin: None,
+///     clearance: None,
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -800,6 +801,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -824,6 +826,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -849,6 +852,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -874,6 +878,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -901,6 +906,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -973,6 +979,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 

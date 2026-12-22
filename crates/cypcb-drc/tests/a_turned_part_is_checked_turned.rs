@@ -33,6 +33,7 @@ fn board(spacing_mm: f64, rotation: Rotation) -> BoardWorld {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
         mask_margin: None,
+        clearance: None,
         rotation: Rotation::ZERO,
     };
     let mut library = FootprintLibrary::new();

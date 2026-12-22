@@ -40,6 +40,7 @@ fn pad(
         slot: None,
         layers: vec![Layer::TopCopper, Layer::BottomCopper],
         mask_margin: None,
+        clearance: None,
         rotation: Rotation::ZERO,
         hole_offset: offset.map(|(x, y)| Point::from_mm(x, y)),
     }

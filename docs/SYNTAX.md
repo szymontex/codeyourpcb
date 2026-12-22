@@ -1345,6 +1345,16 @@ footprint POLARISED {
 - KiCad states this per pad, and a through-hole connector asks for 4 mil so the
   mask does not creep onto copper a hand-soldered joint has to wet
 
+**Clearance:**
+- `clearance <d>` after the mask says how far other copper keeps from this pad,
+  in place of what its net asks:
+  `pad 1 rect at 0mm, 0mm size 1mm x 1mm clearance 0.25mm`
+- Two pieces of copper keep the larger of what each asks, and no figure goes
+  under the board's floor
+- KiCad writes it inside a pad, or inside a footprint for each pad that states
+  none; `from-kicad` gives each pad the figure it ends up with, and `to-kicad`
+  writes it back on the pad
+
 **Turn:**
 - `rotate <a>` after the pad's position turns the pad inside its footprint,
   the way `rotate` after a part's `at` turns the part on the board:
