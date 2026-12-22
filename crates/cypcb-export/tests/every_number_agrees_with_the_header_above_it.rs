@@ -52,6 +52,7 @@ fn two_pin_header() -> Footprint {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::BottomCopper],
         mask_margin: None,
+        clearance: None,
         rotation: Rotation::ZERO,
     };
 

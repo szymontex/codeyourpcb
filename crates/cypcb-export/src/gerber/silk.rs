@@ -497,6 +497,7 @@ mod tests {
             drill: None,
             slot: None,
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -510,6 +511,7 @@ mod tests {
             drill: None,
             slot: None,
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 
@@ -671,6 +673,7 @@ mod tests {
             drill: None,
             slot: None,
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
 

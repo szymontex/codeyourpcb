@@ -1613,6 +1613,12 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             if let Some(margin) = pad.mask_margin {
                 let _ = write!(out, " mask {}mm", format_mm(margin.0 as f64 / 1e6));
             }
+            // What other copper keeps from this pad, when it asks for its own
+            // figure: dropped here, a board imported from KiCad and saved was
+            // checked against its nets instead.
+            if let Some(clearance) = pad.clearance {
+                let _ = write!(out, " clearance {}mm", format_mm(clearance.0 as f64 / 1e6));
+            }
             let _ = writeln!(out);
         }
 

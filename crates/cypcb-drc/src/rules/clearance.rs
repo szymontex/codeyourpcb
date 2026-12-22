@@ -190,9 +190,11 @@ impl DrcRule for ClearanceRule {
         // Expanding by the preset alone means a net that asks for more can
         // never be caught: the pair is filtered out before anyone looks at what
         // it required.
+        // A pad that states its own figure is a rule in play too.
         let widest = net_clearance
             .values()
             .copied()
+            .chain(pad_map.values().flatten().filter_map(|pad| pad.clearance))
             .fold(min_clearance, |acc, stated| acc.max(stated));
 
         for entry in &entries {
@@ -359,15 +361,35 @@ impl DrcRule for ClearanceRule {
                         .chain(many)
                         .fold(Nm(0), |acc, s| acc.max(s))
                 };
+                // A pad that states its own figure asks it in place of its
+                // net, so the pair reaches as far as the larger of the two.
+                let own_of = |idx: u32| -> Nm {
+                    pad_map
+                        .get(&idx)
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|pad| pad.clearance)
+                        .fold(Nm(0), |acc, own| acc.max(own))
+                };
                 let required = min_clearance
                     .max(stated(net_a, nc_a))
-                    .max(stated(net_b, nc_b));
+                    .max(stated(net_b, nc_b))
+                    .max(own_of(a_idx))
+                    .max(own_of(b_idx));
                 // What each side asks for by itself, the floor included; a
                 // pair asks the larger of its two.
                 let side_a_asks = min_clearance.max(stated(net_a, nc_a)).0;
                 let side_b_asks = min_clearance.max(stated(net_b, nc_b)).0;
-                let pad_asks =
-                    |pad: &PadBox| -> i64 { min_clearance.max(stated(pad.net.as_ref(), None)).0 };
+                // A pad asks its own figure when it states one, its net's
+                // otherwise; never under the board's floor.
+                let pad_asks = |pad: &PadBox| -> i64 {
+                    min_clearance
+                        .max(
+                            pad.clearance
+                                .unwrap_or_else(|| stated(pad.net.as_ref(), None)),
+                        )
+                        .0
+                };
 
                 let mut no_copper_in_reach = false;
                 // A pair with a teardrop in it is measured polygon against
@@ -865,6 +887,9 @@ pub(crate) struct PadBox {
     pub(crate) copper: Copper,
     pub(crate) layer_mask: u32,
     pub(crate) net: Option<NetId>,
+    /// What other copper keeps from this pad when the pad or its footprint
+    /// states its own figure, in place of what its net asks.
+    pub(crate) clearance: Option<Nm>,
 }
 
 /// Every component's pad copper, keyed by entity index.
@@ -933,6 +958,7 @@ pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>
                 PadBox {
                     copper,
                     layer_mask,
+                    clearance: pad.clearance,
                     net: pin_nets
                         .get(&index)
                         .and_then(|by_pin| by_pin.get(&pad.number))
@@ -2726,6 +2752,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: turn,
         };
         let at = Point::from_mm(10.0, 10.0);
@@ -2756,6 +2783,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            clearance: None,
             rotation: Rotation::ZERO,
         };
         let bar = pad_copper(&pad(4.0, 0.4), Point::ORIGIN, 45.0);

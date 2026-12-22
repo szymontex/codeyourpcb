@@ -41,6 +41,7 @@ fn free_cells(part: Rotation, pad: Rotation) -> Vec<bool> {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                clearance: None,
                 rotation: pad,
             }],
         }

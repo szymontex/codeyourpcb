@@ -88,6 +88,7 @@ fn pads(at: &[(Option<&str>, f64, f64)], layers: u8) -> (BoardWorld, FootprintLi
         slot: None,
         layers: vec![Layer::TopCopper],
         mask_margin: None,
+        clearance: None,
         rotation: Rotation::ZERO,
     };
     let footprint = Footprint {
@@ -351,6 +352,7 @@ fn a_via_keeps_off_a_hole_that_is_there() {
                 slot: None,
                 layers: vec![Layer::TopCopper, Layer::BottomCopper],
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             }],
         }

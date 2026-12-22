@@ -721,6 +721,12 @@ fn write_footprints(
                 let name = world.net_name(id).unwrap_or_default();
                 let _ = write!(out, " (net {number} \"{}\")", escaped(name));
             }
+            // What other copper keeps from this pad when it asks for its own
+            // figure. Each pad carries the figure it ends up with, its
+            // footprint's included, so it is written on the pad.
+            if let Some(clearance) = pad.clearance {
+                let _ = write!(out, " (clearance {})", mm(clearance));
+            }
             let _ = writeln!(out, ")");
         }
 

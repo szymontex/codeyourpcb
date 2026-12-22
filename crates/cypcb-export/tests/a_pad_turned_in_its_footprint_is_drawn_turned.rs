@@ -44,6 +44,7 @@ fn board(part: Rotation, pad: Rotation) -> (BoardWorld, FootprintLibrary) {
             slot: Some((Nm::from_mm(1.0), Nm::from_mm(2.4))),
             layers: vec![Layer::TopCopper, Layer::BottomCopper, Layer::TopMask],
             mask_margin: None,
+            clearance: None,
             rotation: pad,
         }],
         bounds: body,

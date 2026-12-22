@@ -412,6 +412,7 @@ fn board_with_hole(x: f64, y: f64) -> BoardWorld {
                 slot: None,
                 layers: Vec::new(),
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             }],
             ..base

@@ -1660,6 +1660,14 @@ impl<'a> Reader<'a> {
             None
         };
 
+        // `clearance 0.25mm` is what other copper keeps from this pad, in
+        // place of what its net asks.
+        let clearance = if self.eat_word("clearance") {
+            Some(self.dimension()?)
+        } else {
+            None
+        };
+
         Some(PadDef {
             number,
             shape,
@@ -1671,6 +1679,7 @@ impl<'a> Reader<'a> {
             drill_height,
             corner_ratio,
             mask_margin,
+            clearance,
             rotation,
             span: Span::new(start, self.behind()),
         })

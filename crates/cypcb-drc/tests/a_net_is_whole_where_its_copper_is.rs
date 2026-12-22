@@ -61,6 +61,7 @@ fn board_of(as_ring: bool, shape: PadShape, turn: Rotation) -> Board {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                clearance: None,
                 rotation: Rotation::ZERO,
             }],
         }
