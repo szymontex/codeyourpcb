@@ -188,8 +188,8 @@ pub fn route_with_debug(
     };
 
     // Stage 3: Smoothing
-    let min_clearance = rules.constraints_for_net(0).min_clearance;
-    let edge_guard = EdgeGuard::of_board(world, rules.constraints_for_net(0).min_edge_clearance);
+    let min_clearance = rules.board_constraints().min_clearance;
+    let edge_guard = EdgeGuard::of_board(world, rules.board_constraints().min_edge_clearance);
     let net_ids: Vec<NetId> = {
         let mut ids: Vec<_> = raw_segments.iter().map(|s| s.net_id).collect();
         ids.sort_by_key(|n| n.id());
@@ -249,10 +249,10 @@ pub fn route_with_debug(
         &BoardObstacles::from_board_with_edge(
             world,
             library,
-            rules.constraints_for_net(0).min_edge_clearance,
+            rules.board_constraints().min_edge_clearance,
         ),
         min_clearance,
-        rules.constraints_for_net(0).min_hole_to_hole,
+        rules.board_constraints().min_hole_to_hole,
     );
 
     let stage_viaopt = RoutingStage {

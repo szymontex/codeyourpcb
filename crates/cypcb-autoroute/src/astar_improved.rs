@@ -116,9 +116,8 @@ impl RoutingStrategy for ImprovedAStarStrategy {
         }
 
         // Smooth traces and optimize vias
-        let min_clearance = rules.constraints_for_net(0).min_clearance;
-        let edge_guard =
-            EdgeGuard::of_board(world, rules.constraints_for_net(0).min_edge_clearance);
+        let min_clearance = rules.board_constraints().min_clearance;
+        let edge_guard = EdgeGuard::of_board(world, rules.board_constraints().min_edge_clearance);
         let pre_smooth_segments = all_segments.len();
         let pre_smooth_vias = all_vias.len();
 
@@ -167,10 +166,10 @@ impl RoutingStrategy for ImprovedAStarStrategy {
             &BoardObstacles::from_board_with_edge(
                 world,
                 library,
-                rules.constraints_for_net(0).min_edge_clearance,
+                rules.board_constraints().min_edge_clearance,
             ),
             min_clearance,
-            rules.constraints_for_net(0).min_hole_to_hole,
+            rules.board_constraints().min_hole_to_hole,
         );
         all_segments = optimized_segments;
         all_vias = optimized_vias;

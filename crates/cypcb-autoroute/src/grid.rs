@@ -276,7 +276,7 @@ impl RoutingGrid {
         // min_clearance from a pad still has half its copper inside that gap.
         // Without the trace term, a legal-looking route lands 0.0635mm from a
         // pad that requires 0.127mm.
-        let constraints = rules.constraints_for_net(0);
+        let constraints = rules.board_constraints();
         let keepout_nm = constraints.min_clearance.raw() + constraints.min_trace_width.raw() / 2;
         let clearance_cells = ((keepout_nm + resolution_nm - 1) / resolution_nm) as u32;
 
@@ -1662,7 +1662,7 @@ pub(crate) fn drilled_spans(
     if layer_count < 3 {
         return Vec::new();
     }
-    let rules = DesignRules::from_constraints(rules.constraints_for_net(0));
+    let rules = DesignRules::from_constraints(rules.board_constraints());
     let pairs = world
         .stackup()
         .map(|stackup| stackup.drill_pairs.clone())

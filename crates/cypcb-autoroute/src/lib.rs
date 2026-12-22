@@ -446,7 +446,7 @@ impl AutorouteConfig {
             // whose copper physically overlapped. Measured on stm32_breakout:
             // 238 DRC violations in 127.8s at clearance/2, against 124 in 9.7s
             // at track pitch, with the same board fully routed.
-            let constraints = rules.constraints_for_net(0);
+            let constraints = rules.board_constraints();
             let pitch = constraints.min_trace_width.raw() + constraints.min_clearance.raw();
             pitch.max(10_000) // floor at 10µm
         })

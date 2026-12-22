@@ -677,6 +677,19 @@ mod tests {
     }
 
     #[test]
+    fn the_board_is_not_the_class_of_the_first_net() {
+        let mut ruleset = PresetRuleSet::new(RulesPreset::JlcpcbStandard2Layer);
+        let board = RulesPreset::JlcpcbStandard2Layer.constraints();
+        let mut wide = board.clone();
+        wide.min_trace_width = Nm::from_mm(0.5);
+        wide.min_clearance = Nm::from_mm(0.5);
+        ruleset.set_net_override(0, wide.clone());
+
+        assert_eq!(ruleset.constraints_for_net(0), &wide);
+        assert_eq!(ruleset.board_constraints(), &board);
+    }
+
+    #[test]
     fn test_preset_ruleset_remove_override() {
         let mut ruleset = PresetRuleSet::new(RulesPreset::JlcpcbStandard2Layer);
         let mut custom = RulesPreset::JlcpcbStandard2Layer.constraints();
