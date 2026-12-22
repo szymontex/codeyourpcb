@@ -370,6 +370,27 @@ impl PadDef {
 }
 
 impl Footprint {
+    /// The box the spatial index holds the part by: its courtyard, grown to
+    /// take in the copper drawn on its pads where that reaches past it.
+    ///
+    /// A courtyard a file states, or one derived from the pads' own shapes,
+    /// need not cover a bar drawn out from an anchor; two parts whose drawn
+    /// copper meets beyond both courtyards were never put to the checker as a
+    /// pair.
+    pub fn indexed_box(&self) -> Rect {
+        self.pads.iter().fold(self.courtyard, |acc, pad| {
+            pad.drawn
+                .iter()
+                .flat_map(super::DrawnCopper::convex_pieces)
+                .fold(acc, |acc, piece| {
+                    piece.core.iter().fold(acc, |acc, &corner| {
+                        let at = place_pad(pad.position, corner, pad.rotation);
+                        acc.union(&Rect::from_center_half_size(at, piece.radius, piece.radius))
+                    })
+                })
+        })
+    }
+
     /// Whether this footprint is mechanical: a mounting hole, a tooling hole,
     /// a fiducial-free bracket cutout - something the board carries but nobody
     /// solders.

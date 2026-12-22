@@ -120,3 +120,35 @@ fn a_teardrop_beside_the_drawn_copper_is_too_near_it() {
     assert_eq!(rows.len(), 1, "{said}");
     assert!(rows[0].contains("0.10mm actual"), "{said}");
 }
+
+#[test]
+fn drawn_copper_near_the_board_edge_is_too_near_it() {
+    // The part moved right until the bar ends 0.1mm from the edge at x 30;
+    // the anchor stays 2.95mm from it.
+    let near_edge = board("0", "").replace("(at 10 10 0)", "(at 26.9 10 0)");
+    let said = check("edge", &near_edge);
+    let rows: Vec<&str> = said
+        .lines()
+        .filter(|line| line.contains("U1") && line.contains("edge"))
+        .collect();
+    assert_eq!(rows.len(), 1, "{said}");
+    assert!(rows[0].contains("0.10mm"), "{said}");
+}
+
+#[test]
+fn drawn_copper_near_the_drawn_copper_of_another_part_is_too_near_it() {
+    // A second jumper on `T`, its part and its pad turned 180 degrees, so its
+    // bar runs left from 16.1 and ends 0.1mm from the end of the first. Each
+    // anchor is 2.95mm from the other's bar, so only the two bars are near,
+    // whichever of the two parts the checker takes first.
+    let other = r#"  (footprint "JUMPER" (layer "F.Cu") (at 16.1 10 180)
+    (property "Reference" "U2")
+    (pad "1" smd custom (at 0 0 180) (size 0.3 0.3) (layers "F.Cu") (net 2 "T")
+      (options (clearance outline) (anchor rect))
+      (primitives
+        (gr_poly (pts (xy 0 -0.2) (xy 3 -0.2) (xy 3 0.2) (xy 0 0.2)) (width 0) (fill yes)))))"#;
+    let said = check("two-bars", &board("0", other));
+    let rows = rows_at_u1(&said);
+    assert_eq!(rows.len(), 1, "{said}");
+    assert!(rows[0].contains("U2") && rows[0].contains("0.10mm actual"), "{said}");
+}
