@@ -42,6 +42,7 @@ fn square_pad(number: &str, x_mm: f64) -> PadDef {
         layers: vec![Layer::TopCopper],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     }
 }

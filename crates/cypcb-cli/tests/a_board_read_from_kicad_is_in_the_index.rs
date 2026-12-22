@@ -127,6 +127,7 @@ fn two_pads_with_no_net_are_compared_to_each_other() {
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }

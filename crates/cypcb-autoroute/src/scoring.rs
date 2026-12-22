@@ -1045,6 +1045,7 @@ mod tests {
             layers: vec![Layer::TopCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         let courtyard = Rect::from_center_size(Point::ORIGIN, (Nm::from_mm(7.0), Nm::from_mm(1.0)));

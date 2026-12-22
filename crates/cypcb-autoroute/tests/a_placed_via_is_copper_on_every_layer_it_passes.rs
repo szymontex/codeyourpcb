@@ -50,6 +50,7 @@ fn board(
                 layers,
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }

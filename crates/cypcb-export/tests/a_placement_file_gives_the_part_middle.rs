@@ -44,6 +44,7 @@ fn pin_header_1x12() -> Footprint {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         })
         .collect();
@@ -77,6 +78,7 @@ fn module_on_its_body(peg: bool) -> Footprint {
         layers: vec![Layer::TopCopper],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     };
     let mut pads = vec![smd("1", -2.0), smd("2", 2.0)];
@@ -92,6 +94,7 @@ fn module_on_its_body(peg: bool) -> Footprint {
             layers: Vec::new(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         });
     }

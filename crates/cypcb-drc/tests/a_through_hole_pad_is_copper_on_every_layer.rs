@@ -51,6 +51,7 @@ fn pad(through_hole: bool) -> PadDef {
         },
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     }
 }

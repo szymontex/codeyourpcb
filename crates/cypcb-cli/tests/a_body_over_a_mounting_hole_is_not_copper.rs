@@ -50,6 +50,7 @@ fn board_with_hole_and_part(pad_gap_mm: f64, body_half_mm: f64) -> BoardWorld {
                 layers: Vec::new(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }
@@ -77,6 +78,7 @@ fn board_with_hole_and_part(pad_gap_mm: f64, body_half_mm: f64) -> BoardWorld {
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }

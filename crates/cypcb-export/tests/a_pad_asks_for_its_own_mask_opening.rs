@@ -51,6 +51,7 @@ fn mask_of(margin: Option<Nm>) -> String {
                 layers: vec![Layer::TopCopper],
                 mask_margin: margin,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }

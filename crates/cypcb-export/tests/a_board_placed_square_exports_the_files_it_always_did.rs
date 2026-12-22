@@ -36,6 +36,7 @@ fn pad(number: &str, x: f64, shape: PadShape, w: f64, h: f64) -> PadDef {
         layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     }
 }

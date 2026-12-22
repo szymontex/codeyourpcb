@@ -32,6 +32,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
 ///     mask_margin: None,
 ///     clearance: None,
+///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -47,6 +48,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     layers: vec![Layer::TopCopper, Layer::BottomCopper],
 ///     mask_margin: None,
 ///     clearance: None,
+///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -113,6 +115,12 @@ pub struct PadDef {
     /// Measured 2026-12-22 on the 132 KiCad boards the checker is compared
     /// on: 12 state one on a footprint, 16 on 69 pads.
     pub clearance: Option<Nm>,
+    /// Copper drawn on the pad beside its shape, in the pad's own frame.
+    ///
+    /// Empty is nearly every pad: the shape is all the copper there is. KiCad's
+    /// `custom` pad is an anchor with copper drawn on it, and the drawn copper
+    /// is copper the fabricator etches; see [`DrawnCopper`].
+    pub drawn: Vec<super::DrawnCopper>,
     /// How far this pad is turned inside its footprint, before the part is
     /// turned on the board.
     ///
@@ -1041,7 +1049,12 @@ pub fn mirrored_to_bottom(footprint: &Footprint) -> Footprint {
                 slot: None,
                 layers: pad.layers.iter().map(|layer| flip(*layer)).collect(),
                 mask_margin: None,
-                clearance: None,
+                // What other copper keeps from the pad does not change with
+                // the side it is on.
+                clearance: pad.clearance,
+                // Drawn copper is mirrored in the pad's own frame, the way the
+                // pad's turn is run the other way.
+                drawn: pad.drawn.iter().map(mirror_drawn).collect(),
                 // A mirror runs a turn the other way.
                 rotation: Rotation((-pad.rotation.0).rem_euclid(360_000)),
                 // The flip runs the offset the same way it runs the position.
@@ -1095,6 +1108,24 @@ pub fn base_name(name: &str) -> &str {
 /// Mirror about the footprint's own y axis.
 fn mirror_point(point: Point) -> Point {
     Point::new(Nm(-point.x.0), point.y)
+}
+
+/// Drawn copper turned over with its pad.
+fn mirror_drawn(drawn: &super::DrawnCopper) -> super::DrawnCopper {
+    use super::DrawnCopper;
+    match drawn {
+        DrawnCopper::Filled(corners) => {
+            DrawnCopper::Filled(corners.iter().copied().map(mirror_point).collect())
+        }
+        DrawnCopper::Stroke { path, width } => DrawnCopper::Stroke {
+            path: path.iter().copied().map(mirror_point).collect(),
+            width: *width,
+        },
+        DrawnCopper::Dot { centre, radius } => DrawnCopper::Dot {
+            centre: mirror_point(*centre),
+            radius: *radius,
+        },
+    }
 }
 
 /// A rectangle mirrored is still a rectangle, with its corners swapped in x.
@@ -1291,6 +1322,7 @@ mod tests {
             layers: vec![Layer::TopCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         assert!(smd.is_smd());
@@ -1307,6 +1339,7 @@ mod tests {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         assert!(!tht.is_smd());
@@ -1394,6 +1427,7 @@ mod tests {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation,
         }
     }

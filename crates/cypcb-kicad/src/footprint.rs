@@ -306,6 +306,7 @@ fn read_pad(pad: &Sexp) -> Result<Option<PadDef>, KicadImportError> {
         layers: parsed.layers,
         mask_margin: parsed.mask_margin,
         clearance: parsed.clearance,
+        drawn: parsed.drawn,
         // A footprint file has no part around it: the angle it states is the
         // pad's turn inside the footprint, as it is.
         rotation: parsed.angle,

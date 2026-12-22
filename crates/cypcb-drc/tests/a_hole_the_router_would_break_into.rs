@@ -69,6 +69,7 @@ fn board_with_mounting_hole(x_mm: f64) -> BoardWorld {
                 layers: Vec::new(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
             ..base

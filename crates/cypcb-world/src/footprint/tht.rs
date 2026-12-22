@@ -69,6 +69,7 @@ pub fn axial_300mil() -> Footprint {
                 layers: tht_layers(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -82,6 +83,7 @@ pub fn axial_300mil() -> Footprint {
                 layers: tht_layers(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
         ],
@@ -139,6 +141,7 @@ pub fn dip8() -> Footprint {
             layers: tht_layers(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         });
     }
@@ -158,6 +161,7 @@ pub fn dip8() -> Footprint {
             layers: tht_layers(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         });
     }
@@ -207,6 +211,7 @@ pub fn pin_header_1x2() -> Footprint {
                 layers: tht_layers(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -220,6 +225,7 @@ pub fn pin_header_1x2() -> Footprint {
                 layers: tht_layers(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
         ],

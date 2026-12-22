@@ -56,6 +56,7 @@ fn board_of(pads: &[(f64, f64, &str)]) -> (BoardWorld, FootprintLibrary) {
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
         }

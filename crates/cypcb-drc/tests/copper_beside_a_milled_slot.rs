@@ -59,6 +59,7 @@ fn board_with_a_slot_rotated(x: f64, y: f64, rotation: Rotation) -> (BoardWorld,
                 layers: vec![Layer::TopCopper, Layer::BottomCopper],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
             ..base

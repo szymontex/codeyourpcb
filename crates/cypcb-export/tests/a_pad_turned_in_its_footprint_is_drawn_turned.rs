@@ -45,6 +45,7 @@ fn board(part: Rotation, pad: Rotation) -> (BoardWorld, FootprintLibrary) {
             layers: vec![Layer::TopCopper, Layer::BottomCopper, Layer::TopMask],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: pad,
         }],
         bounds: body,

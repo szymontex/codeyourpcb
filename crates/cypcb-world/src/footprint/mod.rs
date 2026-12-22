@@ -62,12 +62,14 @@
 //! assert!(lib.get("DIP-8").is_some());
 //! ```
 
+mod drawn;
 pub mod gullwing;
 mod library;
 pub mod mounting;
 mod smd;
 mod tht;
 
+pub use drawn::{triangles, ConvexPiece, DrawnCopper};
 pub use library::{
     base_name, bottom_name, mirrored_to_bottom, Footprint, FootprintLibrary, PadDef, PadOutline,
     PlacementOrigin, SilkShape, IPC_COURTYARD_EXCESS,

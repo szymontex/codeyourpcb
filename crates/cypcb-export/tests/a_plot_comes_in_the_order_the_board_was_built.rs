@@ -41,6 +41,7 @@ fn land() -> Footprint {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         }],
         bounds: Rect::from_center_size(Point::ORIGIN, (size, size)),

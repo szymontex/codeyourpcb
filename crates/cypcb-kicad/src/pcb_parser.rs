@@ -37,7 +37,7 @@ use cypcb_world::components::{
     ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
     StackupSheet,
 };
-use cypcb_world::footprint::{Footprint, FootprintLibrary, PadDef, PlacementOrigin};
+use cypcb_world::footprint::{DrawnCopper, Footprint, FootprintLibrary, PadDef, PlacementOrigin};
 use cypcb_world::{
     BoardWorld, FootprintRef, NetConnections, NetId, PinConnection, Position, RefDes, Rotation,
     Stackup, StackupLayer, StackupLayerKind, Value,
@@ -1408,6 +1408,8 @@ fn resolve_library_key(
                     && a.layers == b.layers
                     && a.rotation == b.rotation
                     && a.hole_offset == b.hole_offset
+                    && a.clearance == b.clearance
+                    && a.drawn == b.drawn
             })
     };
 
@@ -1587,6 +1589,7 @@ fn parse_footprint(
                 layers: p.layers.clone(),
                 mask_margin: None,
                 clearance: p.clearance.or(footprint_clearance),
+                drawn: p.drawn.clone(),
                 // "The pad angle in the file is a board frame absolute value. If
                 // it is missing, the pad is axis aligned regardless of the parent
                 // footprint orientation" - KiCad's board reader,
@@ -1745,6 +1748,8 @@ pub(crate) struct ParsedPad {
     /// `(clearance)`. A footprint's figure is given to the pads that state none
     /// where the footprint is read.
     pub(crate) clearance: Option<Nm>,
+    /// Copper drawn on a `custom` pad beside its anchor, in the pad's frame.
+    pub(crate) drawn: Vec<DrawnCopper>,
     /// The shape the file stated, when this importer had no word for it.
     pub(crate) approximated_from: Option<String>,
     /// The third number of the pad's `(at x y angle)`, `ZERO` when the file
@@ -1820,7 +1825,7 @@ fn corner_ratio(elements: &[Sexp]) -> u8 {
 /// `(options (anchor circle))` states a round one; KiCad takes a pad that
 /// states none for a rectangle (`padstack.cpp`). `gr_bbox` and `gr_vector`
 /// among the `(primitives ...)` are a box and a line for the editor, not copper.
-fn custom_pad(elements: &[Sexp]) -> (PadShape, Option<String>) {
+fn custom_pad(elements: &[Sexp]) -> (PadShape, Option<String>, Vec<DrawnCopper>) {
     let inside = |name: &str| {
         elements
             .iter()
@@ -1839,18 +1844,177 @@ fn custom_pad(elements: &[Sexp]) -> (PadShape, Option<String>) {
                 .as_deref()
                 == Some("circle")
     });
-    let drawn = inside("primitives").into_iter().any(|primitive| {
-        list_name(primitive).is_some_and(|name| name != "gr_bbox" && name != "gr_vector")
-    });
+    let (drawn, unread) = drawn_copper(&inside("primitives"));
     (
         if round {
             PadShape::Circle
         } else {
             PadShape::Rect
         },
-        // A pad that states no options says nothing of what it is.
-        (drawn || options.is_empty()).then(|| "custom".to_string()),
+        // A pad that states no options says nothing of what it is, and a
+        // primitive this reader has no word for is copper it does not carry.
+        (unread || options.is_empty()).then(|| "custom".to_string()),
+        drawn,
     )
+}
+
+/// The copper drawn on a `custom` pad, in the pad's own frame, and whether a
+/// primitive was one this reader has no word for.
+///
+/// Read from the files themselves: every primitive in the 132 KiCad boards the
+/// checker is compared on states its `(width)`; arcs go through `(start)`,
+/// `(mid)` and `(end)`; a polygon's `(pts)` holds `(xy)` corners and `(arc)`
+/// runs; a filled shape says `(fill yes)`. Two polygons state no fill: a
+/// polygon on a pad is copper, and they are read as filled. A stroke adds half
+/// its width on each side of its line, a filled shape with a stroke is the
+/// shape and its outline.
+fn drawn_copper(primitives: &[&Sexp]) -> (Vec<DrawnCopper>, bool) {
+    let number = |elem: &Sexp, name: &str| -> Option<f64> {
+        elem.list()
+            .ok()?
+            .iter()
+            .find(|child| list_name(child).as_deref() == Some(name))
+            .and_then(|child| child.list().ok().and_then(|l| l.get(1).and_then(get_f64)))
+    };
+    let filled = |elem: &Sexp, unstated: bool| -> bool {
+        let stated = elem.list().ok().and_then(|list| {
+            list.iter()
+                .find(|child| list_name(child).as_deref() == Some("fill"))
+                .and_then(|child| {
+                    child
+                        .list()
+                        .ok()
+                        .and_then(|l| l.get(1).and_then(get_string))
+                })
+        });
+        match stated.as_deref() {
+            None => unstated,
+            Some(word) => word == "yes" || word == "solid",
+        }
+    };
+    let at = |p: (f64, f64)| frame::local_point(p.0, p.1);
+    let closed = |mut ring: Vec<Point>| {
+        if ring.len() > 1 && ring.first() != ring.last() {
+            ring.push(ring[0]);
+        }
+        ring
+    };
+    // A ring of corners, filled, outlined or both.
+    let shape = |out: &mut Vec<DrawnCopper>, ring: Vec<Point>, fill: bool, width: f64| {
+        if width > 0.0 {
+            out.push(DrawnCopper::Stroke {
+                path: closed(ring.clone()),
+                width: Nm::from_mm(width),
+            });
+        }
+        if fill && ring.len() >= 3 {
+            out.push(DrawnCopper::Filled(ring));
+        }
+    };
+
+    let mut out = Vec::new();
+    let mut unread = false;
+    for primitive in primitives {
+        let Some(name) = list_name(primitive) else {
+            continue;
+        };
+        let width = number(primitive, "width").unwrap_or(0.0);
+        match name.as_str() {
+            "gr_poly" => {
+                let mut ring = Vec::new();
+                for pts in primitive.list().into_iter().flatten() {
+                    if list_name(pts).as_deref() != Some("pts") {
+                        continue;
+                    }
+                    for pt in pts.list().into_iter().flatten().skip(1) {
+                        match list_name(pt).as_deref() {
+                            Some("xy") => {
+                                if let Ok(xy) = pt.list() {
+                                    if let (Some(x), Some(y)) =
+                                        (xy.get(1).and_then(get_f64), xy.get(2).and_then(get_f64))
+                                    {
+                                        ring.push(at((x, y)));
+                                    }
+                                }
+                            }
+                            Some("arc") => {
+                                if let (Some(s), Some(m), Some(e)) = (
+                                    find_xy_child(pt, "start"),
+                                    find_xy_child(pt, "mid"),
+                                    find_xy_child(pt, "end"),
+                                ) {
+                                    ring.extend(arc_through(s, m, e).0.into_iter().map(at));
+                                }
+                            }
+                            _ => {}
+                        }
+                    }
+                }
+                shape(&mut out, ring, filled(primitive, true), width);
+            }
+            "gr_rect" => {
+                if let (Some(a), Some(b)) = (
+                    find_xy_child(primitive, "start"),
+                    find_xy_child(primitive, "end"),
+                ) {
+                    let ring = vec![at(a), at((b.0, a.1)), at(b), at((a.0, b.1))];
+                    shape(&mut out, ring, filled(primitive, false), width);
+                }
+            }
+            "gr_circle" => {
+                if let (Some(c), Some(e)) = (
+                    find_xy_child(primitive, "center"),
+                    find_xy_child(primitive, "end"),
+                ) {
+                    let radius = ((e.0 - c.0).powi(2) + (e.1 - c.1).powi(2)).sqrt();
+                    if filled(primitive, false) {
+                        out.push(DrawnCopper::Dot {
+                            centre: at(c),
+                            radius: Nm::from_mm(radius + width / 2.0),
+                        });
+                    } else if width > 0.0 {
+                        out.push(DrawnCopper::Stroke {
+                            path: closed(circle_polyline(c, radius).into_iter().map(at).collect()),
+                            width: Nm::from_mm(width),
+                        });
+                    }
+                }
+            }
+            "gr_line" => {
+                if let (Some(a), Some(b)) = (
+                    find_xy_child(primitive, "start"),
+                    find_xy_child(primitive, "end"),
+                ) {
+                    if width > 0.0 {
+                        out.push(DrawnCopper::Stroke {
+                            path: vec![at(a), at(b)],
+                            width: Nm::from_mm(width),
+                        });
+                    }
+                }
+            }
+            "gr_arc" => {
+                if let (Some(s), Some(m), Some(e)) = (
+                    find_xy_child(primitive, "start"),
+                    find_xy_child(primitive, "mid"),
+                    find_xy_child(primitive, "end"),
+                ) {
+                    if width > 0.0 {
+                        out.push(DrawnCopper::Stroke {
+                            path: arc_through(s, m, e).0.into_iter().map(at).collect(),
+                            width: Nm::from_mm(width),
+                        });
+                    }
+                } else {
+                    unread = true;
+                }
+            }
+            // A box and a line for the editor, not copper.
+            "gr_bbox" | "gr_vector" => {}
+            _ => unread = true,
+        }
+    }
+    (out, unread)
 }
 
 pub(crate) fn parse_pad(
@@ -1878,13 +2042,17 @@ pub(crate) fn parse_pad(
     // some is named. A round anchor read as the square around it had four
     // corners of copper the board has not: six shorts on `issue14559`, and a
     // board that could not be exported.
-    let (shape, approximated_from) = match shape_str.as_str() {
-        "rect" => (PadShape::Rect, None),
-        "circle" => (PadShape::Circle, None),
-        "oval" => (PadShape::Oblong, None),
-        "roundrect" => (PadShape::round_rect(corner_ratio(elements)), None),
+    let (shape, approximated_from, drawn) = match shape_str.as_str() {
+        "rect" => (PadShape::Rect, None, Vec::new()),
+        "circle" => (PadShape::Circle, None, Vec::new()),
+        "oval" => (PadShape::Oblong, None, Vec::new()),
+        "roundrect" => (
+            PadShape::round_rect(corner_ratio(elements)),
+            None,
+            Vec::new(),
+        ),
         "custom" => custom_pad(elements),
-        other => (PadShape::Rect, Some(other.to_string())),
+        other => (PadShape::Rect, Some(other.to_string()), Vec::new()),
     };
 
     let is_through_hole = pad_type_str == "thru_hole" || pad_type_str == "np_thru_hole";
@@ -2050,6 +2218,7 @@ pub(crate) fn parse_pad(
         net_id,
         mask_margin,
         clearance,
+        drawn,
         approximated_from,
         angle,
         shape_offset,

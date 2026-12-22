@@ -54,6 +54,7 @@ fn one_pad_footprint(name: &str, shape: PadShape, w: f64, h: f64, own: Rotation)
             layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: own,
         }],
         bounds: body,

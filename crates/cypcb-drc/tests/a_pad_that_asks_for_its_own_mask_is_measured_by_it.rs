@@ -40,6 +40,7 @@ fn board(margin: Option<Nm>) -> BoardWorld {
         layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
         mask_margin: margin,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     };
 
