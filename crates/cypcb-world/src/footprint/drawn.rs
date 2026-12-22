@@ -189,23 +189,29 @@ mod tests {
 
     #[test]
     fn a_hollowed_corner_is_cut_without_covering_the_hollow() {
-        // An L: the square 0..20 with the quarter 10..20 x 10..20 taken out.
+        // An L: the square 0..20 with the quarter 10..20 x 10..20 taken out,
+        // started from each corner in turn so the hollowed one is looked at
+        // first once.
         let l = [p(0, 0), p(20, 0), p(20, 10), p(10, 10), p(10, 20), p(0, 20)];
-        let cut = triangles(&l);
-        assert_eq!(area_of(&cut), twice_area(&l));
-        let hollow = p(15, 15);
-        assert!(
-            !cut.iter().any(|t| {
-                let [a, b, c] = *t;
-                let (a, b, c) = if turn(a, b, c) < 0 {
-                    (a, c, b)
-                } else {
-                    (a, b, c)
-                };
-                in_triangle(hollow, a, b, c)
-            }),
-            "{cut:?}"
-        );
+        for start in 0..l.len() {
+            let ring: Vec<Point> = l[start..].iter().chain(&l[..start]).copied().collect();
+            let cut = triangles(&ring);
+            assert_eq!(area_of(&cut), twice_area(&l), "from {start}: {cut:?}");
+            for hollow in [p(15, 15), p(12, 12)] {
+                assert!(
+                    !cut.iter().any(|t| {
+                        let [a, b, c] = *t;
+                        let (a, b, c) = if turn(a, b, c) < 0 {
+                            (a, c, b)
+                        } else {
+                            (a, b, c)
+                        };
+                        in_triangle(hollow, a, b, c)
+                    }),
+                    "from {start}: {cut:?}"
+                );
+            }
+        }
     }
 
     #[test]
