@@ -361,21 +361,9 @@ impl DrcRule for ClearanceRule {
                         .chain(many)
                         .fold(Nm(0), |acc, s| acc.max(s))
                 };
-                // A pad that states its own figure asks it in place of its
-                // net, so the pair reaches as far as the larger of the two.
-                let own_of = |idx: u32| -> Nm {
-                    pad_map
-                        .get(&idx)
-                        .into_iter()
-                        .flatten()
-                        .filter_map(|pad| pad.clearance)
-                        .fold(Nm(0), |acc, own| acc.max(own))
-                };
                 let required = min_clearance
                     .max(stated(net_a, nc_a))
-                    .max(stated(net_b, nc_b))
-                    .max(own_of(a_idx))
-                    .max(own_of(b_idx));
+                    .max(stated(net_b, nc_b));
                 // What each side asks for by itself, the floor included; a
                 // pair asks the larger of its two.
                 let side_a_asks = min_clearance.max(stated(net_a, nc_a)).0;

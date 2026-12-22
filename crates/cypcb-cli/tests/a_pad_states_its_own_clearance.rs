@@ -133,6 +133,24 @@ fn a_pad_figure_under_the_floor_does_not_lower_it() {
     assert!(rows[0].contains("0.10mm actual, 0.13mm required"), "{said}");
 }
 
+#[test]
+fn two_pads_under_the_floor_are_held_to_it() {
+    // `U2`'s pad sits 0.1mm above pad 1 of `U1`, both ask 0.05mm, and the
+    // track is far off: the floor is what holds the pair.
+    let u2 = r#"  (footprint "DOT" (layer "F.Cu") (at 8 11.1)
+    (property "Reference" "U2")
+    (pad "1" smd rect (at 0 0) (size 1 1) (layers "F.Cu") (net 4 "C") (clearance 0.05)))
+"#;
+    let source = board("", "(clearance 0.05)", "18")
+        .replace("(net 3 \"T\")", "(net 3 \"T\") (net 4 \"C\")")
+        .replace("  (gr_rect", &format!("{u2}  (gr_rect"));
+    let said = check("two-under-floor", &source);
+    let rows = rows_at_u1(&said);
+    assert_eq!(rows.len(), 1, "{said}");
+    assert!(rows[0].contains("U2"), "{said}");
+    assert!(rows[0].contains("0.10mm actual, 0.13mm required"), "{said}");
+}
+
 /// Runs `cypcb <command> <input> -o <output>` and returns what it wrote.
 fn convert(command: &str, input: &Path, output: &Path) -> String {
     let run = Command::new(env!("CARGO_BIN_EXE_cypcb"))
