@@ -107,3 +107,16 @@ fn the_drawn_copper_turns_with_its_pad() {
     let said = check("turned-left", &turned);
     assert_eq!(rows_at_u1(&said).len(), 1, "{said}");
 }
+
+#[test]
+fn a_teardrop_beside_the_drawn_copper_is_too_near_it() {
+    // A teardrop is measured against a pad on its own path: a triangle of `T`
+    // whose lower side is where the track's copper is above.
+    let teardrop = r#"  (zone (net 2) (net_name "T") (layer "F.Cu") (hatch edge 0.5)
+    (attr (teardrop (type padvia)))
+    (polygon (pts (xy 12 9.7) (xy 13 9.7) (xy 12.5 9.2))))"#;
+    let said = check("teardrop", &board("0", teardrop));
+    let rows = rows_at_u1(&said);
+    assert_eq!(rows.len(), 1, "{said}");
+    assert!(rows[0].contains("0.10mm actual"), "{said}");
+}
