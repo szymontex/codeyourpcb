@@ -14,6 +14,11 @@
 //! may touch nothing. A connection with no such path stays open, and the run
 //! says so and says which.
 //!
+//! Until 2026-12-22 the router took the board's track and clearance from the
+//! class of the first net, a 0.5mm power track on `esp32_starter`. On the
+//! board's own rules the negotiation there settles with no net stripped, so
+//! what the run says of a net taken back is asked of `mains-sequencer`.
+//!
 //! The negotiating router is asked here by itself. Since 2026-12-19 `route
 //! --fast` runs the one that keeps clear, and
 //! `what_route_ships_touches_nothing` in `cypcb-cli` holds what it lays there.
@@ -67,8 +72,11 @@ struct Routed {
     contacts: Vec<String>,
 }
 
-fn route_once() -> Routed {
-    let (mut world, library) = design("tests/fixtures/benchmark/esp32_starter.cypcb");
+const ESP32: &str = "tests/fixtures/benchmark/esp32_starter.cypcb";
+const MAINS: &str = "examples/mains-sequencer.cypcb";
+
+fn route_once(path: &str) -> Routed {
+    let (mut world, library) = design(path);
     let preset = preset_for_world(RulesPreset::JlcpcbStandard2Layer, &world);
     let rules = ruleset_for_world(preset, &world);
     let log = Log::default();
@@ -100,7 +108,7 @@ fn route_once() -> Routed {
 
 #[test]
 fn cc1_no_longer_lies_on_usb_dm() {
-    let routed = route_once();
+    let routed = route_once(ESP32);
     let on_each_other: Vec<&String> = routed
         .contacts
         .iter()
@@ -114,12 +122,13 @@ fn cc1_no_longer_lies_on_usb_dm() {
 
 #[test]
 fn the_contacts_fall_and_none_is_between_two_traces() {
-    let routed = route_once();
+    let routed = route_once(ESP32);
     // 22 on 2026-10-30, 9 of them between two traces. 10 since 2026-10-31,
     // none between two traces; what is left is a trace or a via against a pad.
+    // 6 since 2026-12-22, on the board's own rules.
     assert_eq!(
         routed.contacts.len(),
-        10,
+        6,
         "the contacts of copper on copper: {:#?}",
         routed.contacts
     );
@@ -133,24 +142,34 @@ fn the_contacts_fall_and_none_is_between_two_traces() {
 
 #[test]
 fn every_net_taken_back_is_said_with_where_and_what_came_of_it() {
-    let routed = route_once();
+    let routed = route_once(MAINS);
     let said = &routed.said;
-    // USB_DM holds a cell with USB_DP and has no path that touches nothing.
+    // DRV1 holds a cell with CTRL4 and has no path that touches nothing.
+    let stripped = |net: &str, why: &str| {
+        said.lines().any(|line| {
+            line.contains("Net stripped")
+                && line.contains(&format!("net={net} "))
+                && line.contains(&format!("holds the cell with {why}"))
+        })
+    };
     assert!(
-        said.contains("Net stripped") && said.contains("net=USB_DM"),
-        "the run does not say USB_DM was taken back:\n{said}"
+        stripped("DRV1", "CTRL4"),
+        "the run does not say DRV1 was taken back, and why:\n{said}"
+    );
+    let again = |net: &str, result: &str| {
+        said.lines().any(|line| {
+            line.contains("Stripped net routed again")
+                && line.contains(&format!("net={net} "))
+                && line.contains(result)
+        })
+    };
+    assert!(
+        again("DRV1", "unrouted connections left"),
+        "the run does not say what came of DRV1:\n{said}"
     );
     assert!(
-        said.contains("holds the cell with USB_DP"),
-        "the run does not say why:\n{said}"
-    );
-    assert!(
-        said.contains("Stripped net routed again") && said.contains("unrouted connections left"),
-        "the run does not say what came of it:\n{said}"
-    );
-    assert!(
-        said.contains("routed on tier 1"),
-        "no net found a path that touches nothing, where four did:\n{said}"
+        again("CTRL4", "routed on tier 1"),
+        "CTRL4 found no path that touches nothing:\n{said}"
     );
     assert!(
         said.contains("Partial"),
