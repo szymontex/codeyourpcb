@@ -1,4 +1,5 @@
-//! A `custom` pad is read as its anchor, and named when that is not all of it.
+//! A `custom` pad is read as its anchor and the copper drawn on it, and named
+//! when the drawing holds a primitive the reader has no word for.
 //!
 //! `cargo test -p cypcb-kicad --test a_custom_pad_is_its_anchor`
 //!
@@ -6,12 +7,21 @@
 //! on top. Until 2026-12-19 every one was read as the rectangle around it. The
 //! mounting pads of `issue14559`, a board of KiCad's own tests, are circles of
 //! 5.3mm with nothing drawn, and `check` said six tracks at the corners of the
-//! square were shorts. `export` refused the board for it.
+//! square were shorts. `export` refused the board for it. Until 2026-12-22 the
+//! copper drawn on the anchor was left out and named; it is read since.
 
+use cypcb_core::Point;
 use cypcb_world::components::PadShape;
+use cypcb_world::footprint::DrawnCopper;
 
 /// The shape a pad with this inside it is read as, and what the reader says.
 fn read(custom: &str) -> (PadShape, Vec<String>) {
+    let (shape, said, _) = read_drawn(custom);
+    (shape, said)
+}
+
+/// As `read`, with the copper drawn on the anchor.
+fn read_drawn(custom: &str) -> (PadShape, Vec<String>, Vec<DrawnCopper>) {
     let text = format!(
         r#"(kicad_pcb (version 20240108) (generator "pcbnew")
   (general (thickness 1.6))
@@ -27,12 +37,15 @@ fn read(custom: &str) -> (PadShape, Vec<String>) {
     (
         footprint.pads[0].shape,
         parsed.metadata.pad_approximations.clone(),
+        footprint.pads[0].drawn.clone(),
     )
 }
 
 const BOX: &str = "(gr_bbox (start 0 0) (end 0 0) (width 0.000001) (fill none))";
 const SPOKE: &str = "(gr_vector (start 0 0) (end 1 1) (width 0.1))";
 const DRAWN: &str = "(gr_poly (pts (xy 0 0) (xy 4 0) (xy 4 1)) (width 0) (fill yes))";
+/// A curve, which the reader has no word for.
+const CURVE: &str = "(gr_curve (pts (xy 0 0) (xy 1 1) (xy 2 1) (xy 3 0)) (width 0.1))";
 
 #[test]
 fn an_anchor_with_nothing_drawn_on_it_is_the_whole_pad() {
@@ -47,17 +60,39 @@ fn an_anchor_with_nothing_drawn_on_it_is_the_whole_pad() {
 }
 
 #[test]
-fn copper_drawn_on_the_anchor_is_named_as_left_out() {
+fn copper_drawn_on_the_anchor_is_read_with_it() {
+    for (anchor, shape) in [("circle", PadShape::Circle), ("rect", PadShape::Rect)] {
+        let (read_as, said, drawn) = read_drawn(&format!(
+            "(options (clearance outline) (anchor {anchor})) (primitives {BOX} {DRAWN})"
+        ));
+        assert_eq!(read_as, shape);
+        assert!(said.is_empty(), "{said:?}");
+        // The pad's frame runs y up, the file's runs it down.
+        assert_eq!(
+            drawn,
+            vec![DrawnCopper::Filled(vec![
+                Point::from_mm(0.0, 0.0),
+                Point::from_mm(4.0, 0.0),
+                Point::from_mm(4.0, -1.0),
+            ])]
+        );
+    }
+}
+
+#[test]
+fn a_primitive_the_reader_has_no_word_for_is_named_as_left_out() {
     for (anchor, shape, word) in [
         ("circle", PadShape::Circle, "the circle its"),
         ("rect", PadShape::Rect, "the rectangle its"),
     ] {
-        let (read_as, said) = read(&format!(
-            "(options (clearance outline) (anchor {anchor})) (primitives {BOX} {DRAWN})"
+        let (read_as, said, drawn) = read_drawn(&format!(
+            "(options (clearance outline) (anchor {anchor})) (primitives {DRAWN} {CURVE})"
         ));
         assert_eq!(read_as, shape);
-        assert_eq!(said.len(), 1);
+        assert_eq!(said.len(), 1, "{said:?}");
         assert!(said[0].contains(word), "{said:?}");
+        // What it does read is still copper.
+        assert_eq!(drawn.len(), 1, "{drawn:?}");
     }
 }
 

@@ -141,12 +141,12 @@ Where Kelvin is ahead:
 
 - **Thermal reliefs.** KiCad finds 9 starved ones on these boards and 1 on
   Kelvin's.
-- **What a file draws on the copper.** Three rows on `pic_programmer` are the
-  drawn copper of a `custom` pad (`JP1`, a solder jumper), 0.0965 mm from a
-  track; the reader here takes such a pad as its anchor alone. One on `sonde
-  xilinx` is a text on the copper layer. Neither is known here. The footprint's
-  own clearance of 0.25 mm that `JP1` also states is read since 2026-12-22, and
-  is not what these rows miss: 0.0965 mm is under every floor.
+- **What a file draws on the copper.** One row on `sonde xilinx` is a text on
+  the copper layer, which is not known here. Three rows on `pic_programmer` are
+  the drawn copper of a `custom` pad (`JP1`, a solder jumper), 0.0965 mm from a
+  track. `cypcb check` measures that copper since 2026-12-22 and gives the same
+  0.0965 mm, as one row for the contact where KiCad lists each segment of the
+  track. The router does not see it yet.
 - **The speed of the check.** Their table gives 2.68 s for `vme-wren`; `cypcb
   check` takes 44 s, with other rules and on another machine.
 - Everything an editor has: schematic, simulation, 3D, importers for eleven

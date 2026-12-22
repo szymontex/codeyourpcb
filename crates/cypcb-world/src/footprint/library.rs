@@ -1494,7 +1494,8 @@ mod tests {
             bounds: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
             courtyard: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
             silk: Vec::new(),
-        };
+        }
+        .with_courtyard_holding_its_pads();
         let bottom = mirrored_to_bottom(&footprint);
         assert_eq!(bottom.pads[0].clearance, Some(Nm::from_mm(0.5)));
         assert_eq!(
