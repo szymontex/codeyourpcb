@@ -31,6 +31,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
 ///     mask_margin: None,
+///     clearance: None,
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -45,6 +46,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::BottomCopper],
 ///     mask_margin: None,
+///     clearance: None,
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
