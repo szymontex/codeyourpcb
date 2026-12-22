@@ -1465,4 +1465,55 @@ mod tests {
         let bottom = mirrored_to_bottom(&footprint);
         assert_eq!(bottom.pads[0].rotation, Rotation::DEG_270);
     }
+
+    #[test]
+    fn copper_drawn_on_a_pad_is_mirrored_with_the_part_and_keeps_its_figure() {
+        use super::super::DrawnCopper;
+        let mut pad = header_pad(Rotation::ZERO);
+        pad.clearance = Some(Nm::from_mm(0.5));
+        pad.drawn = vec![
+            DrawnCopper::Filled(vec![
+                Point::from_mm(0.5, 0.0),
+                Point::from_mm(2.0, 0.0),
+                Point::from_mm(2.0, 1.0),
+            ]),
+            DrawnCopper::Stroke {
+                path: vec![Point::from_mm(1.0, 0.5), Point::from_mm(3.0, 0.5)],
+                width: Nm::from_mm(0.2),
+            },
+            DrawnCopper::Dot {
+                centre: Point::from_mm(1.5, -1.0),
+                radius: Nm::from_mm(0.3),
+            },
+        ];
+        let footprint = Footprint {
+            placement_origin: None,
+            name: "HDR".into(),
+            description: String::new(),
+            pads: vec![pad],
+            bounds: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
+            courtyard: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
+            silk: Vec::new(),
+        };
+        let bottom = mirrored_to_bottom(&footprint);
+        assert_eq!(bottom.pads[0].clearance, Some(Nm::from_mm(0.5)));
+        assert_eq!(
+            bottom.pads[0].drawn,
+            vec![
+                DrawnCopper::Filled(vec![
+                    Point::from_mm(-0.5, 0.0),
+                    Point::from_mm(-2.0, 0.0),
+                    Point::from_mm(-2.0, 1.0),
+                ]),
+                DrawnCopper::Stroke {
+                    path: vec![Point::from_mm(-1.0, 0.5), Point::from_mm(-3.0, 0.5)],
+                    width: Nm::from_mm(0.2),
+                },
+                DrawnCopper::Dot {
+                    centre: Point::from_mm(-1.5, -1.0),
+                    radius: Nm::from_mm(0.3),
+                },
+            ]
+        );
+    }
 }
