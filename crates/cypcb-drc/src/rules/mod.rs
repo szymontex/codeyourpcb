@@ -43,6 +43,7 @@ pub mod unrouted_pin;
 pub mod via_diameter;
 pub mod via_drill;
 pub mod via_span;
+pub mod words_in_copper;
 pub mod zone_overlap;
 
 use cypcb_world::in_build_order;
@@ -139,6 +140,7 @@ pub use unrouted_pin::{net_pads, pads_on_no_net, NetPad, UnroutedPinRule};
 pub use via_diameter::ViaDiameterRule;
 pub use via_drill::ViaDrillRule;
 pub use via_span::{drills_span, ViaSpanRule};
+pub use words_in_copper::WordsInCopperRule;
 pub use zone_overlap::ZoneOverlapRule;
 
 /// A single DRC rule that can be executed against a board.

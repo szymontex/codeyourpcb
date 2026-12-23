@@ -134,7 +134,7 @@ lists 13 subcommands: `parse`, `check`, `route`, `export`, `parse-kicad`,
 (copper, mask, paste, silk, outline), Excellon, a job file, a bill of
 materials, a pick-and-place file and an assembly summary in JSON - and nothing
 else. It named neither of the two extra kinds it writes; exporting
-`examples/blink.cypcb` writes 14 files and every one of them is one of those. `crates/cypcb-drc/src/rules/` holds 41
+`examples/blink.cypcb` writes 14 files and every one of them is one of those. `crates/cypcb-drc/src/rules/` holds 42
 rules - it said twenty, and `ls crates/cypcb-drc/src/rules/*.rs | wc -l` and
 `grep -c 'Box::new(rules::' crates/cypcb-drc/src/lib.rs` both answer 41, so
 every rule written is a rule registered. Both figures are held by
