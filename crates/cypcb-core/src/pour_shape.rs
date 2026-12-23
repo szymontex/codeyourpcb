@@ -416,6 +416,7 @@ pub fn cut_pieces_by(pieces: Vec<Vec<Point>>, hole: &[Point]) -> Vec<Vec<Point>>
     if hole.is_empty() {
         return pieces;
     }
+    PIECES_ASKED.fetch_add(pieces.len() as u64, std::sync::atomic::Ordering::Relaxed);
     let around = shape_bounds(hole);
     let mut next = Vec::with_capacity(pieces.len() + hole.len());
     for piece in pieces {
@@ -430,6 +431,168 @@ pub fn cut_pieces_by(pieces: Vec<Vec<Point>>, hole: &[Point]) -> Vec<Vec<Point>>
         }
     }
     next
+}
+
+/// How many pieces [`cut_pieces_by`] has been handed, in this process.
+///
+/// Each one costs a box question at least, so this is the work a fill asks
+/// for, counted rather than timed: a test can hold a fill to it on a busy
+/// host, where a clock measures the host.
+pub fn pieces_asked() -> u64 {
+    PIECES_ASKED.load(std::sync::atomic::Ordering::Relaxed)
+}
+
+static PIECES_ASKED: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+
+/// Every piece with each of the convex polygons taken out of it in turn: the
+/// same pieces, in the same order, as [`cut_pieces_by`] applied hole by hole.
+///
+/// Applied hole by hole, every hole looks at every piece, and a plane that
+/// thousands of pads and vias cut into a hundred thousand pieces asks that
+/// many box questions of each of them. A piece only ever meets the holes whose
+/// box meets its own, and what a hole leaves of a piece stays inside the
+/// piece's box. So each piece is carried through the holes that reach it, in
+/// their order, and the holes that do not reach it leave it as it was, which
+/// is what `cut_pieces_by` does with them.
+pub fn cut_pieces_by_each(pieces: Vec<Vec<Point>>, holes: &[Vec<Point>]) -> Vec<Vec<Point>> {
+    let bins = HoleBins::new(holes);
+    let mut out = Vec::with_capacity(pieces.len());
+    // Depth first, children in order, so the pieces come out in the order
+    // the hole-by-hole cut leaves them: each holds the hole it goes on from.
+    let mut stack: Vec<(Vec<Point>, usize)> = Vec::new();
+    for piece in pieces.into_iter().rev() {
+        stack.push((piece, 0));
+    }
+    while let Some((piece, from)) = stack.pop() {
+        match bins.first_meeting(shape_bounds(&piece), from) {
+            None => out.push(piece),
+            Some(at) => {
+                let cut = cut_pieces_by(vec![piece], &holes[at]);
+                for child in cut.into_iter().rev() {
+                    stack.push((child, at + 1));
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The holes, filed by the cells of a grid their boxes cover, so a piece asks
+/// only the holes near it.
+struct HoleBins {
+    boxes: Vec<Option<Rect>>,
+    origin: (i64, i64),
+    cell: (i64, i64),
+    size: (usize, usize),
+    /// The holes in each cell, in their own order.
+    cells: Vec<Vec<usize>>,
+}
+
+impl HoleBins {
+    fn new(holes: &[Vec<Point>]) -> Self {
+        let boxes: Vec<Option<Rect>> = holes
+            .iter()
+            .map(|hole| (!hole.is_empty()).then(|| shape_bounds(hole)))
+            .collect();
+        let mut all = boxes.iter().flatten();
+        let Some(first) = all.next().copied() else {
+            return Self {
+                boxes,
+                origin: (0, 0),
+                cell: (1, 1),
+                size: (0, 0),
+                cells: Vec::new(),
+            };
+        };
+        let span = all.fold(first, |a, b| {
+            Rect::new(
+                Point::new(Nm(a.min.x.0.min(b.min.x.0)), Nm(a.min.y.0.min(b.min.y.0))),
+                Point::new(Nm(a.max.x.0.max(b.max.x.0)), Nm(a.max.y.0.max(b.max.y.0))),
+            )
+        });
+        // About one cell per hole.
+        let side = ((holes.len() as f64).sqrt().ceil() as usize).clamp(1, 512);
+        let cell = (
+            ((span.max.x.0 - span.min.x.0) / side as i64).max(1) + 1,
+            ((span.max.y.0 - span.min.y.0) / side as i64).max(1) + 1,
+        );
+        let mut bins = Self {
+            boxes,
+            origin: (span.min.x.0, span.min.y.0),
+            cell,
+            size: (side, side),
+            cells: vec![Vec::new(); side * side],
+        };
+        for at in 0..bins.boxes.len() {
+            let Some(around) = bins.boxes[at] else {
+                continue;
+            };
+            let (xs, ys) = bins.cells_of(around);
+            for y in ys {
+                for x in xs.clone() {
+                    bins.cells[y * side + x].push(at);
+                }
+            }
+        }
+        bins
+    }
+
+    /// The columns and rows of cells a box covers, clamped to the grid.
+    fn cells_of(
+        &self,
+        around: Rect,
+    ) -> (
+        std::ops::RangeInclusive<usize>,
+        std::ops::RangeInclusive<usize>,
+    ) {
+        let along = |lo: i64, hi: i64, origin: i64, cell: i64, size: usize| {
+            let at = |v: i64| ((v - origin).div_euclid(cell)).clamp(0, size as i64 - 1) as usize;
+            at(lo)..=at(hi)
+        };
+        (
+            along(
+                around.min.x.0,
+                around.max.x.0,
+                self.origin.0,
+                self.cell.0,
+                self.size.0,
+            ),
+            along(
+                around.min.y.0,
+                around.max.y.0,
+                self.origin.1,
+                self.cell.1,
+                self.size.1,
+            ),
+        )
+    }
+
+    /// The first hole from `from` on whose box meets `around`, as
+    /// `cut_pieces_by` decides meeting.
+    fn first_meeting(&self, around: Rect, from: usize) -> Option<usize> {
+        if self.cells.is_empty() {
+            return None;
+        }
+        let mut best: Option<usize> = None;
+        let (xs, ys) = self.cells_of(around);
+        for y in ys {
+            for x in xs.clone() {
+                let holes = &self.cells[y * self.size.0 + x];
+                let start = holes.partition_point(|&at| at < from);
+                for &at in &holes[start..] {
+                    if best.is_some_and(|best| at >= best) {
+                        break;
+                    }
+                    let Some(hole) = self.boxes[at] else { continue };
+                    if !boxes_apart(around, hole) {
+                        best = Some(at);
+                        break;
+                    }
+                }
+            }
+        }
+        best
+    }
 }
 
 /// Whether two convex pieces share a point. Touching counts, at an edge or at
@@ -684,6 +847,118 @@ mod tests {
 
     fn total(pieces: &[Vec<Point>]) -> i128 {
         pieces.iter().map(|q| twice_area(q)).sum()
+    }
+
+    /// Holes of every kind a fill takes out, laid by a fixed sequence so the
+    /// test is the same each run: rectangles, discs of many sides, slanted
+    /// bars, holes that overlap, one that covers half the ring, an empty
+    /// one, and holes wholly off the ring.
+    fn mixed_holes() -> Vec<Vec<Point>> {
+        let mut seed: u64 = 0x2545_f491_4f6c_dd1d;
+        let mut next = move |below: i64| {
+            seed ^= seed << 13;
+            seed ^= seed >> 7;
+            seed ^= seed << 17;
+            (seed % below as u64) as i64
+        };
+        let mut holes = Vec::new();
+        for i in 0..1500 {
+            let (x, y) = (next(1_400_000) - 200_000, next(1_400_000) - 200_000);
+            let size = 2_000 + next(30_000);
+            holes.push(match i % 4 {
+                0 => ring(&[
+                    (x, y),
+                    (x + size, y),
+                    (x + size, y + size / 2),
+                    (x, y + size / 2),
+                ]),
+                1 => disc_around(p(x, y), Nm(size)),
+                2 => ring(&[
+                    (x, y),
+                    (x + size, y + size / 3),
+                    (x + size - 900, y + size / 3 + 2_500),
+                    (x - 900, y + 2_500),
+                ]),
+                _ => ring(&[
+                    (x, y),
+                    (x + 3 * size, y),
+                    (x + 3 * size, y + size),
+                    (x, y + size),
+                ]),
+            });
+            if i == 150 {
+                holes.push(Vec::new());
+                holes.push(ring(&[
+                    (0, 0),
+                    (600_000, 0),
+                    (600_000, 1_000_000),
+                    (0, 1_000_000),
+                ]));
+            }
+        }
+        holes
+    }
+
+    #[test]
+    fn cutting_by_each_hole_at_once_is_cutting_hole_by_hole() {
+        // The pieces and their order: the export writes them in this order,
+        // so the same set in another order is another file.
+        let plane = ring(&[
+            (0, 0),
+            (1_000_000, 30_000),
+            (980_000, 1_000_000),
+            (20_000, 970_000),
+        ]);
+        let pieces = convex_pieces(&plane);
+        let holes = mixed_holes();
+        let mut one_by_one = pieces.clone();
+        for hole in &holes {
+            one_by_one = cut_pieces_by(one_by_one, hole);
+        }
+        let at_once = cut_pieces_by_each(pieces, &holes);
+        assert!(
+            one_by_one.len() > 1_000,
+            "a plane cut to many pieces: {}",
+            one_by_one.len()
+        );
+        assert_eq!(at_once, one_by_one);
+    }
+
+    #[test]
+    fn no_holes_and_no_pieces_leave_what_there_is() {
+        let pieces = convex_pieces(&l());
+        assert_eq!(cut_pieces_by_each(pieces.clone(), &[]), pieces);
+        assert_eq!(cut_pieces_by_each(pieces.clone(), &[Vec::new()]), pieces);
+        assert_eq!(
+            cut_pieces_by_each(Vec::new(), &mixed_holes()),
+            Vec::<Vec<Point>>::new()
+        );
+    }
+
+    #[test]
+    fn a_hole_reaches_a_piece_wherever_the_grid_files_it() {
+        // One hole far off the others makes the grid's cells wide; a piece
+        // in a corner cell is still asked of the hole that covers it.
+        let pieces = vec![ring(&[(0, 0), (10_000, 0), (10_000, 10_000), (0, 10_000)])];
+        let holes = vec![
+            ring(&[
+                (4_000, 4_000),
+                (6_000, 4_000),
+                (6_000, 6_000),
+                (4_000, 6_000),
+            ]),
+            ring(&[
+                (90_000_000, 90_000_000),
+                (90_001_000, 90_000_000),
+                (90_001_000, 90_001_000),
+            ]),
+        ];
+        let mut one_by_one = pieces.clone();
+        for hole in &holes {
+            one_by_one = cut_pieces_by(one_by_one, hole);
+        }
+        assert_eq!(cut_pieces_by_each(pieces, &holes), one_by_one);
+        assert!(one_by_one.len() > 1, "the hole was cut out");
     }
 
     fn l() -> Vec<Point> {

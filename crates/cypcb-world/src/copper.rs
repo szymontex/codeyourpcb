@@ -512,10 +512,11 @@ fn fill_ring_joined(
         .filter(|pad| !pad.is_solid((joins, run)))
         .collect();
     let ring = pour_shape::convex_pieces(outline.corners());
-    let mut shapes = ring.clone();
-    for pad in &own_pads {
-        shapes = pour_shape::cut_pieces_by(shapes, &pad.copper.grown(options.thermal_gap));
-    }
+    let gaps: Vec<Vec<Point>> = own_pads
+        .iter()
+        .map(|pad| pad.copper.grown(options.thermal_gap))
+        .collect();
+    let mut shapes = pour_shape::cut_pieces_by_each(ring.clone(), &gaps);
 
     let mut spoke_shapes = Vec::new();
     for pad in own_pads
@@ -544,10 +545,9 @@ fn fill_ring_joined(
     let given_up = given_up(world, zone, Some(outline), options.clearance);
     let mut cuts = pour_cuts(world, layer);
     cuts.extend(foreign.grown(options.clearance));
-    for cut in cuts.iter().chain(given_up.on(layer)) {
-        shapes = pour_shape::cut_pieces_by(shapes, cut);
-        spoke_shapes = pour_shape::cut_pieces_by(spoke_shapes, cut);
-    }
+    cuts.extend(given_up.on(layer).cloned());
+    shapes = pour_shape::cut_pieces_by_each(shapes, &cuts);
+    spoke_shapes = pour_shape::cut_pieces_by_each(spoke_shapes, &cuts);
 
     // And the board's own edge, and its cutouts.
     if let Some(hold) = BoardHold::of(world, options.edge_clearance) {
@@ -902,13 +902,9 @@ fn fill_box_joined(
         shapes.extend(held_shapes);
         spoke_shapes.extend(held_spoke_shapes);
         spoke_shapes.extend(slanted_spokes);
-        for gap in &gaps {
-            shapes = cypcb_core::pour_shape::cut_pieces_by(shapes, gap);
-        }
-        for cut in &slanted {
-            shapes = cypcb_core::pour_shape::cut_pieces_by(shapes, cut);
-            spoke_shapes = cypcb_core::pour_shape::cut_pieces_by(spoke_shapes, cut);
-        }
+        let gaps_then_cuts: Vec<Vec<Point>> = gaps.iter().chain(&slanted).cloned().collect();
+        shapes = cypcb_core::pour_shape::cut_pieces_by_each(shapes, &gaps_then_cuts);
+        spoke_shapes = cypcb_core::pour_shape::cut_pieces_by_each(spoke_shapes, &slanted);
         return FilledPour {
             shapes,
             spoke_shapes,
