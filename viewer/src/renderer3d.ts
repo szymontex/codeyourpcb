@@ -14,7 +14,7 @@
 import * as THREE from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
-import type { BoardSnapshot, TraceInfo, ViaInfo, ComponentInfo } from './types';
+import type { BoardSnapshot, TraceInfo, ViaInfo, ComponentInfo, PadInfo } from './types';
 import {
   LAYER_COLORS,
   LAYER_MASK,
@@ -225,6 +225,81 @@ function addCopperMesh(
  * Kept separate from the three.js work so the geometry decision can be
  * checked without a WebGL context: what is drilled, where, and how wide.
  */
+/**
+ * A pad's copper as triangles on the board in millimetres: its shape, turned
+ * with its part, and the copper drawn beside it, which the files carry too.
+ */
+export function padTriangles(
+  pad: PadInfo,
+  compXmm: number,
+  compYmm: number,
+  radians: number,
+): number[][] {
+  const cosR = Math.cos(radians);
+  const sinR = Math.sin(radians);
+  const padXmm = pad.x_nm * NM_TO_MM;
+  const padYmm = pad.y_nm * NM_TO_MM;
+  const worldX = compXmm + padXmm * cosR - padYmm * sinR;
+  const worldY = compYmm + padXmm * sinR + padYmm * cosR;
+  const wMm = pad.width_nm * NM_TO_MM;
+  const hMm = pad.height_nm * NM_TO_MM;
+  return [
+    ...Renderer3D.buildPadTriangles(worldX, worldY, wMm, hMm, radians, pad.shape),
+    ...drawnTriangles(pad, compXmm, compYmm, radians),
+  ];
+}
+
+/**
+ * The copper drawn on a pad, as triangles on the board in millimetres, each
+ * `[x0, y0, x1, y1, x2, y2]`: every convex piece's core fanned from its first
+ * corner, and - when it reaches past its core - every side of the core
+ * widened by its radius and every corner a disc. The pieces arrive in the
+ * footprint's frame, so they turn with the part as the pad's middle does.
+ */
+export function drawnTriangles(
+  pad: PadInfo,
+  compXmm: number,
+  compYmm: number,
+  radians: number,
+): number[][] {
+  const cosR = Math.cos(radians);
+  const sinR = Math.sin(radians);
+  const onBoard = ([x, y]: [number, number]): [number, number] => {
+    const px = x * NM_TO_MM;
+    const py = y * NM_TO_MM;
+    return [compXmm + px * cosR - py * sinR, compYmm + px * sinR + py * cosR];
+  };
+  const SEGMENTS = 16;
+  const triangles: number[][] = [];
+  for (const piece of pad.drawn ?? []) {
+    const corners = piece.core.map(onBoard);
+    const reach = piece.radius_nm * NM_TO_MM;
+    for (let i = 1; i + 1 < corners.length; i++) {
+      triangles.push([...corners[0], ...corners[i], ...corners[i + 1]]);
+    }
+    if (reach <= 0) continue;
+    for (const [cx, cy] of corners) {
+      for (let s = 0; s < SEGMENTS; s++) {
+        const a = (s / SEGMENTS) * Math.PI * 2;
+        const b = ((s + 1) / SEGMENTS) * Math.PI * 2;
+        triangles.push([cx, cy, cx + reach * Math.cos(a), cy + reach * Math.sin(a), cx + reach * Math.cos(b), cy + reach * Math.sin(b)]);
+      }
+    }
+    const sides = corners.length === 2 ? 1 : corners.length > 2 ? corners.length : 0;
+    for (let i = 0; i < sides; i++) {
+      const [ax, ay] = corners[i];
+      const [bx, by] = corners[(i + 1) % corners.length];
+      const length = Math.hypot(bx - ax, by - ay);
+      if (length === 0) continue;
+      const nx = (-(by - ay) / length) * reach;
+      const ny = ((bx - ax) / length) * reach;
+      triangles.push([ax + nx, ay + ny, bx + nx, by + ny, bx - nx, by - ny]);
+      triangles.push([ax + nx, ay + ny, bx - nx, by - ny, ax - nx, ay - ny]);
+    }
+  }
+  return triangles;
+}
+
 export function padDrills(
   components: ComponentInfo[],
 ): { x: number; y: number; diameter: number }[] {
@@ -1116,26 +1191,12 @@ export class Renderer3D {
       const compXmm = comp.x_nm * NM_TO_MM;
       const compYmm = comp.y_nm * NM_TO_MM;
       const radians = (comp.rotation_mdeg / 1000) * (Math.PI / 180);
-      const cosR = Math.cos(radians);
-      const sinR = Math.sin(radians);
 
       for (const pad of comp.pads) {
-        // Rotate pad offset by component rotation
-        const padXmm = pad.x_nm * NM_TO_MM;
-        const padYmm = pad.y_nm * NM_TO_MM;
-        const rotX = padXmm * cosR - padYmm * sinR;
-        const rotY = padXmm * sinR + padYmm * cosR;
-
-        const worldX = compXmm + rotX;
-        const worldY = compYmm + rotY;
-        const wMm = pad.width_nm * NM_TO_MM;
-        const hMm = pad.height_nm * NM_TO_MM;
-
         const isTop = (pad.layer_mask & LAYER_MASK.TOP_COPPER) !== 0;
         const isBottom = (pad.layer_mask & LAYER_MASK.BOTTOM_COPPER) !== 0;
 
-        // Build pad shape as triangles based on pad.shape
-        const padTris = this.buildPadTriangles(worldX, worldY, wMm, hMm, radians, pad.shape);
+        const padTris = padTriangles(pad, compXmm, compYmm, radians);
 
         if (isTop) {
           for (const tri of padTris) {
@@ -1209,7 +1270,7 @@ export class Renderer3D {
    * Build triangles for a single pad shape at the given world position.
    * Returns array of [x0,y0, x1,y1, x2,y2] triangles.
    */
-  private buildPadTriangles(
+  static buildPadTriangles(
     cx: number, cy: number,
     w: number, h: number,
     rotation: number,

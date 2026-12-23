@@ -1827,6 +1827,14 @@ impl PcbEngine {
                             let hole = pad.hole_centre();
                             (hole.x.0 - pad.position.x.0, hole.y.0 - pad.position.y.0)
                         }),
+                        drawn: pad
+                            .placed_drawn_parts(Point::ORIGIN, 0.0)
+                            .into_iter()
+                            .map(|piece| DrawnPieceInfo {
+                                core: piece.core.iter().map(|at| [at.x.0, at.y.0]).collect(),
+                                radius_nm: piece.radius.0,
+                            })
+                            .collect(),
                     });
                 }
             }

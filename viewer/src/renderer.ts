@@ -1183,6 +1183,42 @@ function drawPadNumbers(
 // Single pad
 // ---------------------------------------------------------------------------
 
+/**
+ * Fill the copper drawn on a pad, on a context standing at the pad's middle
+ * and turned with its part. Each piece is its core grown by its radius: a dot
+ * is a disc, a line a stroke with round ends, a polygon its corners filled and
+ * stroked round by twice the radius. The pieces are in the footprint's frame
+ * with y up, and the canvas runs y down.
+ */
+function drawDrawnCopper(ctx: CanvasRenderingContext2D, scale: number, pad: PadInfo): void {
+  ctx.strokeStyle = ctx.fillStyle;
+  ctx.lineCap = 'round';
+  ctx.lineJoin = 'round';
+  for (const piece of pad.drawn ?? []) {
+    const corners = piece.core.map(([x, y]) => [(x - pad.x_nm) * scale, -(y - pad.y_nm) * scale]);
+    const reach = piece.radius_nm * scale;
+    if (corners.length === 0) continue;
+    if (corners.length === 1) {
+      if (reach <= 0) continue;
+      ctx.beginPath();
+      ctx.arc(corners[0][0], corners[0][1], reach, 0, Math.PI * 2);
+      ctx.fill();
+      continue;
+    }
+    ctx.beginPath();
+    ctx.moveTo(corners[0][0], corners[0][1]);
+    for (const [x, y] of corners.slice(1)) ctx.lineTo(x, y);
+    if (corners.length > 2) {
+      ctx.closePath();
+      ctx.fill();
+    }
+    if (reach > 0) {
+      ctx.lineWidth = reach * 2;
+      ctx.stroke();
+    }
+  }
+}
+
 export function drawPad(
   ctx: CanvasRenderingContext2D, vp: Viewport,
   compX: number, compY: number, rotationMdeg: number,
@@ -1302,6 +1338,13 @@ export function drawPad(
       break;
     default:
       ctx.fillRect(-width / 2, -height / 2, width, height);
+  }
+
+  // The copper drawn beside the anchor. The files carry it and the pour keeps
+  // its distance from it, so a view drawing the anchor alone shows a pad
+  // smaller than the one the board gets.
+  if (pad.drawn?.length) {
+    drawDrawnCopper(ctx, vp.scale, pad);
   }
 
   // Drill hole for through-hole pads.
