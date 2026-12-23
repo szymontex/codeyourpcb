@@ -1261,6 +1261,21 @@ fn copper_in_the_way(
                 });
             } else {
                 foreign.lands.push(copper);
+                // The copper drawn on a custom pad is the pad's as much as its
+                // anchor is, and a pour of another net keeps the same distance
+                // from it. Without it a pour was laid over a solder jumper's
+                // bar, and once the bar reached the files the board was made
+                // with the two nets joined.
+                foreign
+                    .lands
+                    .extend(
+                        pad.placed_drawn(position, degrees)
+                            .into_iter()
+                            .map(|piece| Land {
+                                corners: piece.core,
+                                radius: piece.radius,
+                            }),
+                    );
             }
         }
     }

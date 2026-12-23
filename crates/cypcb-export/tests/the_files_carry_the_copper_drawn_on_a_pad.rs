@@ -16,8 +16,11 @@
 use cypcb_core::{Nm, Point, Rect};
 use cypcb_export::coords::CoordinateFormat;
 use cypcb_export::gerber::{
-    export_copper_layer, export_soldermask, export_solderpaste, MaskPasteConfig, Side,
+    export_copper_layer, export_copper_layer_with, export_soldermask, export_solderpaste,
+    MaskPasteConfig, Side,
 };
+use cypcb_export::pour::PourOptions;
+use cypcb_world::components::zone::{Zone, ZoneKind};
 use cypcb_world::components::{
     FootprintRef, Layer, NetConnections, PadShape, Position, RefDes, Rotation, Value,
 };
@@ -46,6 +49,8 @@ struct Part {
     layers: Vec<Layer>,
     mask_margin: Option<Nm>,
     turn: f64,
+    place: Point,
+    own: f64,
 }
 
 impl Part {
@@ -55,6 +60,8 @@ impl Part {
             layers: vec![Layer::TopCopper, Layer::TopMask],
             mask_margin: None,
             turn: 0.0,
+            place: Point::ORIGIN,
+            own: 0.0,
         }
     }
 
@@ -72,7 +79,7 @@ impl Part {
                     hole_offset: None,
                     number: "1".to_string(),
                     shape: PadShape::Rect,
-                    position: Point::ORIGIN,
+                    position: self.place,
                     size: (Nm::from_mm(0.3), Nm::from_mm(0.3)),
                     drill: None,
                     slot: None,
@@ -80,7 +87,7 @@ impl Part {
                     mask_margin: self.mask_margin,
                     clearance: None,
                     drawn: self.drawn.clone(),
-                    rotation: Rotation::ZERO,
+                    rotation: Rotation::from_degrees(self.own),
                 }],
                 bounds: body,
                 courtyard: body,
@@ -107,6 +114,34 @@ impl Part {
             &library,
             Layer::TopCopper,
             &FORMAT,
+            cypcb_export::stamp::Stamp::UNIX_EPOCH,
+        )
+        .unwrap();
+        Plot::read(&file)
+    }
+
+    /// The top copper with a plane of a net the pad is not on poured over the
+    /// whole board, keeping `clearance` from foreign copper.
+    fn poured(&self, clearance_mm: f64) -> Plot {
+        let (mut world, library) = self.board();
+        let gnd = world.intern_net("GND");
+        world.spawn_entity((Zone {
+            bounds: Rect::new(Point::from_mm(2.0, 2.0), Point::from_mm(28.0, 18.0)),
+            kind: ZoneKind::CopperPour,
+            layer_mask: 0b01,
+            name: Some("gnd_pour".to_string()),
+            net: Some(gnd),
+        },));
+        let options = PourOptions {
+            clearance: Nm::from_mm(clearance_mm),
+            ..Default::default()
+        };
+        let file = export_copper_layer_with(
+            &mut world,
+            &library,
+            Layer::TopCopper,
+            &FORMAT,
+            &options,
             cypcb_export::stamp::Stamp::UNIX_EPOCH,
         )
         .unwrap();
@@ -308,6 +343,56 @@ fn the_bar_turns_with_its_part() {
 }
 
 #[test]
+fn a_pad_off_the_part_s_middle_and_turned_in_it_takes_its_bar_along() {
+    // The pad sits 1mm right of the part's middle and is turned a quarter in
+    // the footprint; the part is turned a quarter on the board. The pad lands
+    // 1mm above the part and faces left, so the bar runs left from it.
+    let mut part = Part::with(vec![bar()]);
+    part.place = at(1.0, 0.0);
+    part.own = 90.0;
+    part.turn = 90.0;
+    let copper = part.copper();
+    copper.assert_dark(10.0, 11.0);
+    copper.assert_dark(9.0, 11.0);
+    copper.assert_clear(8.4, 11.0);
+    copper.assert_clear(11.2, 11.0);
+    copper.assert_clear(10.0, 12.2);
+    copper.assert_clear(9.0, 10.0);
+}
+
+#[test]
+fn a_plane_of_another_net_keeps_its_distance_from_the_bar() {
+    // Measured 2026-12-23 on a KiCad board: a plane of another net was laid
+    // over a solder jumper's bar, kept off its anchor alone. With the bar in
+    // the file that is the two nets joined on the board that gets made.
+    let copper = Part::with(vec![bar()]).poured(0.25);
+    copper.assert_clear(11.0, 10.3);
+    copper.assert_clear(11.0, 9.7);
+    copper.assert_clear(11.6, 10.0);
+    copper.assert_clear(11.65, 10.15);
+    // The plane is there beyond the distance, and well away from the part.
+    copper.assert_dark(11.0, 10.5);
+    copper.assert_dark(11.8, 10.0);
+    copper.assert_dark(5.0, 5.0);
+}
+
+#[test]
+fn a_plane_keeps_its_distance_from_the_edge_of_a_drawn_line() {
+    // A line 0.2mm wide, 1mm above the anchor: the distance is from its
+    // edge, 0.1mm off its middle, not from its middle.
+    let copper = Part::with(vec![DrawnCopper::Stroke {
+        path: vec![at(0.0, 1.0), at(1.0, 1.0)],
+        width: Nm::from_mm(0.2),
+    }])
+    .poured(0.25);
+    copper.assert_clear(10.5, 11.3);
+    copper.assert_clear(10.5, 10.7);
+    copper.assert_clear(11.3, 11.0);
+    copper.assert_dark(10.5, 11.6);
+    copper.assert_dark(12.0, 11.0);
+}
+
+#[test]
 fn a_stroke_and_a_dot_drawn_on_a_pad_are_copper() {
     let copper = Part::with(vec![
         DrawnCopper::Stroke {
@@ -371,4 +456,17 @@ fn the_paste_shrinks_the_bar_toward_the_pad_by_its_ratio() {
     paste.assert_clear(10.78, 10.0);
     paste.assert_dark(10.5, 10.09);
     paste.assert_clear(10.5, 10.12);
+}
+
+#[test]
+fn the_paste_shrinks_a_stroke_s_width_with_it() {
+    let paste = Part::with(vec![DrawnCopper::Stroke {
+        path: vec![at(0.0, 0.5), at(1.0, 0.5)],
+        width: Nm::from_mm(0.4),
+    }])
+    .paste(&MaskPasteConfig::default().with_paste_reduction(0.5));
+    // The line moves to 0.25mm above the pad's middle and is 0.2mm wide.
+    paste.assert_dark(10.25, 10.34);
+    paste.assert_clear(10.25, 10.37);
+    paste.assert_clear(10.25, 10.5);
 }
