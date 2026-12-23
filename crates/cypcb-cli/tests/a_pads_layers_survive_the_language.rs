@@ -197,4 +197,9 @@ fn a_pad_the_language_cannot_say_is_named() {
         said.contains("1 pad(s) on a set of layers the language cannot say"),
         "{said}"
     );
+    // The nearest it can say is a drilled pad's own: copper and both masks.
+    let design = std::fs::read_to_string(dir.join("pl.cypcb")).expect("the design was written");
+    let pad = pad_line(&design, "MIX", "6");
+    assert!(!pad.contains(" on "), "{pad}");
+    assert!(pad.contains("drill"), "{pad}");
 }
