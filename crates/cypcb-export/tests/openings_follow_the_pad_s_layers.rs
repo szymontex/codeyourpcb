@@ -144,3 +144,16 @@ fn a_drilled_pad_that_lists_paste_is_printed_on_both_faces() {
         assert_eq!(flashes(&paste), vec![(10.0, 10.0)], "{paste}");
     }
 }
+
+#[test]
+fn an_unplated_hole_that_lists_the_mask_is_opened_on_both_faces() {
+    // KiCad's mounting holes: `np_thru_hole` with `*.Cu *.Mask`, the copper
+    // taken off because the hole is not plated. No copper, an opening on each
+    // face all the same.
+    let layers = vec![Layer::TopMask, Layer::BottomMask];
+    for side in [Side::Top, Side::Bottom] {
+        let (mask, paste) = files(board(Some(pad(layers.clone(), Some(1.6))), "P"), side);
+        assert_eq!(flashes(&mask), vec![(10.0, 10.0)], "{mask}");
+        assert_eq!(flashes(&paste), vec![], "{paste}");
+    }
+}
