@@ -303,7 +303,18 @@ fn export_mask_openings(
             // a hand-soldered joint has to wet. Read since 2026-08-31 and
             // dropped before it, which meant those pads were made with the
             // board's figure instead of the one their footprint asked for.
-            let expansion = pad.mask_margin.unwrap_or(config.mask_expansion);
+            //
+            // A pad's own margin is for its copper. An unplated hole is read
+            // with no copper whether the file lists it on `*.Mask` alone or
+            // on `*.Cu` too, and kicad-cli 10.0.6 opens the two differently
+            // (measured 2026-12-23: the first at its own size whatever its
+            // margin or the board's says, the second grown by both), so a
+            // hole keeps the board's figure, as it had before the margin was
+            // read.
+            let expansion = match pad.mask_margin {
+                Some(margin) if pad.copper_mask() != 0 => margin,
+                _ => config.mask_expansion,
+            };
             let expanded_shape = apply_expansion(base_shape, expansion);
 
             let dcode = apertures.get_or_create(expanded_shape);
