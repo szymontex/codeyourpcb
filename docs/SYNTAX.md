@@ -985,7 +985,8 @@ or `inner1` to `inner4`, and a name that is not a copper layer is refused. The
 letters are etched into that layer's copper file, belong to no net, and every
 pour on the layer keeps its clearance from them. `check` measures them against
 the pads, tracks and vias of every net on the layer, and a track drawn through
-a word is a short. `at` is the middle of the letters' box.
+a word is a short. `route` keeps its tracks clear of them as it does of a track
+on no net. `at` is the middle of the letters' box.
 
 A KiCad board's `gr_text` on a copper layer comes in as words in copper.
 `from-kicad` names the ones it cannot draw where KiCad does: a turned text, a
