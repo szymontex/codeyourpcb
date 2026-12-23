@@ -247,6 +247,11 @@ pub struct BoardDef {
     /// a block asks for the ordinary fillet, which is why the ratios inside
     /// are themselves optional.
     pub teardrops: Option<TeardropsProperty>,
+    /// How far the solder mask opens past the copper of every pad that does
+    /// not state its own: `mask 0mm`.
+    ///
+    /// `None` is a board that did not say, and the fabricator's table decides.
+    pub mask: Option<Dimension>,
     /// Span covering the entire board definition.
     pub span: Span,
 }
@@ -1868,6 +1873,7 @@ mod tests {
                 stackup: None,
                 fab: None,
                 teardrops: None,
+                mask: None,
                 span: Span::new(0, 50),
             })],
             span: Span::new(0, 100),

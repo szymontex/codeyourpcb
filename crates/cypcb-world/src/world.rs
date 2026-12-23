@@ -205,6 +205,24 @@ impl BoardWorld {
         true
     }
 
+    /// Say how far the mask opens past every pad that does not state its own.
+    /// Returns false when there is no board to attach it to.
+    pub fn set_mask_margin(&mut self, margin: crate::components::MaskMargin) -> bool {
+        let Some(entity) = self.board_entity else {
+            return false;
+        };
+        self.world.entity_mut(entity).insert(margin);
+        true
+    }
+
+    /// How far the mask opens past a pad that states nothing, if the board
+    /// said.
+    pub fn mask_margin(&self) -> Option<cypcb_core::Nm> {
+        self.board_entity
+            .and_then(|entity| self.world.get::<crate::components::MaskMargin>(entity))
+            .map(|margin| margin.0)
+    }
+
     /// The teardrops the design asked for, if it asked.
     pub fn teardrops(&self) -> Option<crate::components::Teardrops> {
         self.board_entity

@@ -1,0 +1,40 @@
+// mask-margin.cypcb - how far the solder mask opens past a pad.
+//
+// Every pad gets an opening in the solder mask a little larger than its
+// copper, so the mask does not creep onto the land a joint has to wet. How
+// much larger is the fabricator's figure unless the board says its own, and a
+// pad can still say its own with `mask` on the pad.
+//
+//   mask 0mm                  the board's figure for every pad that says none
+//
+// KiCad keeps the same figure as `pad_to_mask_clearance`, and most of the
+// boards it ships say 0: openings the size of the copper. The two pads below
+// are 0.18 mm apart. With the house's 0.05 mm each side the mask left between
+// them would be 0.08 mm, under the 0.1 mm the house can print; with the
+// board's 0 it is the whole 0.18 mm.
+//
+// Check it with:
+//   cypcb check examples/mask-margin.cypcb
+//
+// It reports 2 unconnected pins - nothing is wired to the pads - and exits 1.
+// The mask is not what it is complaining about: delete the `mask` line and
+// the same check adds a solder-mask-bridge row between the two pads.
+
+version 1
+
+board mask_margin {
+    size 20mm x 12mm
+    layers 2
+    mask 0mm
+}
+
+footprint TWO_PADS {
+    description "Two pads 0.18 mm apart"
+    courtyard 3mm x 2mm
+    pad 1 rect at -0.59mm, 0mm size 1mm x 1mm
+    pad 2 rect at 0.59mm, 0mm size 1mm x 1mm
+}
+
+component J1 connector "TWO_PADS" {
+    at 10mm, 6mm
+}

@@ -222,6 +222,22 @@
     }
   },
   {
+    "type": "board_mask_property",
+    "named": true,
+    "fields": {
+      "margin": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "board_property",
     "named": true,
     "fields": {},
@@ -229,6 +245,10 @@
       "multiple": false,
       "required": true,
       "types": [
+        {
+          "type": "board_mask_property",
+          "named": true
+        },
         {
           "type": "fab_property",
           "named": true

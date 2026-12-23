@@ -284,6 +284,7 @@ impl CypcbParser {
         let mut stackup = None;
         let mut fab = None;
         let mut teardrops = None;
+        let mut mask = None;
 
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -310,6 +311,10 @@ impl CypcbParser {
                     "teardrops_property" => {
                         teardrops = Some(self.convert_teardrops(source, &prop));
                     }
+                    "board_mask_property" => {
+                        mask = get_child_by_field(&prop, "margin")
+                            .and_then(|n| self.convert_dimension(source, &n, errors));
+                    }
                     node_kinds::FAB_PROPERTY => {
                         if let Some(name_node) = get_child_by_field(&prop, "name") {
                             fab = Some(Identifier::new(
@@ -330,6 +335,7 @@ impl CypcbParser {
             stackup,
             fab,
             teardrops,
+            mask,
             span: span_of(node),
         })
     }

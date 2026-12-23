@@ -513,15 +513,17 @@ pub fn write_board_with_rules(
     // reading it back with this project's own importer said it was fine. KiCad
     // keeps those numbers in the project file beside the board; `project.rs`
     // writes it.
+    //
+    // The mask margin the board states wins over the house's: it is what the
+    // design was drawn and checked with.
     let stackup = world.stackup().cloned();
-    if rules.is_some() || stackup.is_some() {
+    let mask_margin = world
+        .mask_margin()
+        .or(rules.as_ref().map(|rules| rules.mask_expansion));
+    if mask_margin.is_some() || stackup.is_some() {
         let _ = writeln!(out, "  (setup");
-        if let Some(rules) = rules {
-            let _ = writeln!(
-                out,
-                "    (pad_to_mask_clearance {})",
-                mm(rules.mask_expansion)
-            );
+        if let Some(margin) = mask_margin {
+            let _ = writeln!(out, "    (pad_to_mask_clearance {})", mm(margin));
         }
         if let Some(stackup) = &stackup {
             write_stackup(&mut out, stackup, copper_layers);

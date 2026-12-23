@@ -836,6 +836,7 @@ impl<'a> Reader<'a> {
         let mut stackup = None;
         let mut teardrops = None;
         let mut fab = None;
+        let mut mask = None;
 
         while !self.done() && !self.eat(&TokenKind::RBrace) {
             let property_start = self.here();
@@ -872,8 +873,17 @@ impl<'a> Reader<'a> {
                     }
                 }
                 Some("teardrops") => teardrops = self.teardrops(),
-                _ => self
-                    .unknown_property("board", &["size", "layers", "stackup", "fab", "teardrops"]),
+                Some("mask") => {
+                    self.bump();
+                    match self.dimension() {
+                        Some(value) => mask = Some(value),
+                        None => self.unexpected("how far the mask opens past a pad, like `0.05mm`"),
+                    }
+                }
+                _ => self.unknown_property(
+                    "board",
+                    &["size", "layers", "stackup", "fab", "teardrops", "mask"],
+                ),
             }
         }
 
@@ -881,6 +891,7 @@ impl<'a> Reader<'a> {
             name,
             size,
             teardrops,
+            mask,
             layers,
             stackup,
             fab,

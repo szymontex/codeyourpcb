@@ -503,7 +503,7 @@ crates/cypcb-drc/src/rules/pad_entry.rs` answers 31: 29 at `4ff318c`, 30 with th
 second is closed; the others stand.**
 
 First, nothing declares one. `git ls-files ':(glob)examples/*.cypcb' | wc -l`
-gives 36 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
+gives 37 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
 and that one is
 `examples/teardrops.cypcb`, the file that exists to document the property. A
 rule reading `world.teardrops()` would find it unset on 32 boards out of 33.

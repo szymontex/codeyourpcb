@@ -39,6 +39,16 @@ pub struct Board;
 #[derive(Component, Debug, Clone, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Fab(pub String);
 
+/// How far the solder mask opens past the copper of every pad that does not
+/// state its own: `mask 0mm` in the board block, `pad_to_mask_clearance` in a
+/// KiCad board.
+///
+/// Absent means the board did not say, and the fabricator's table decides. A
+/// board that says 0 asks for openings the size of the copper, and KiCad's
+/// own files say 0 more often than anything else.
+#[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct MaskMargin(pub cypcb_core::Nm);
+
 /// The board asked for teardrops, and at what ratios: `teardrops`.
 ///
 /// A track meeting a pad at a right angle is where copper tears when a board

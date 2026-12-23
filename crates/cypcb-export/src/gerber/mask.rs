@@ -115,6 +115,9 @@ pub fn export_soldermask(
     };
 
     let function = GerberFileFunction::Soldermask(side);
+    // The board's own margin, where it states one, over the fabricator's: a
+    // KiCad board says `pad_to_mask_clearance 0` and was drawn that way.
+    let config = &config.with_mask_expansion(world.mask_margin().unwrap_or(config.mask_expansion));
     // The design's own name, the same one the silkscreen and outline files
     // carry. This read the board's size and threw it away for a literal, so a
     // fabricator matching files by project name saw two projects in one
