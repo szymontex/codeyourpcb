@@ -29,6 +29,7 @@ fn footprint(rotation: Rotation) -> Footprint {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation,
             hole_offset: Some(Point::from_mm(0.5, 0.25)),
         }],

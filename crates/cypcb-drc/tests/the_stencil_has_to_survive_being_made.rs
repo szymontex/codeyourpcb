@@ -44,6 +44,7 @@ fn board_with_pad_gap(gap_mm: f64, drilled: bool) -> BoardWorld {
         layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     };
 

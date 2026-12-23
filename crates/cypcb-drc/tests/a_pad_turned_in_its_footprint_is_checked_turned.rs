@@ -44,6 +44,7 @@ fn board(part: Rotation, pad: Rotation) -> BoardWorld {
                 layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: pad,
             }],
             description: String::new(),

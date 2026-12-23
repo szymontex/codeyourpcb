@@ -32,6 +32,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
 ///     mask_margin: None,
 ///     clearance: None,
+///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -47,6 +48,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     layers: vec![Layer::TopCopper, Layer::BottomCopper],
 ///     mask_margin: None,
 ///     clearance: None,
+///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
 ///     hole_offset: None,
 /// };
@@ -113,6 +115,12 @@ pub struct PadDef {
     /// Measured 2026-12-22 on the 132 KiCad boards the checker is compared
     /// on: 12 state one on a footprint, 16 on 69 pads.
     pub clearance: Option<Nm>,
+    /// Copper drawn on the pad beside its shape, in the pad's own frame.
+    ///
+    /// Empty is nearly every pad: the shape is all the copper there is. KiCad's
+    /// `custom` pad is an anchor with copper drawn on it, and the drawn copper
+    /// is copper the fabricator etches; see [`DrawnCopper`].
+    pub drawn: Vec<super::DrawnCopper>,
     /// How far this pad is turned inside its footprint, before the part is
     /// turned on the board.
     ///
@@ -362,6 +370,27 @@ impl PadDef {
 }
 
 impl Footprint {
+    /// The box the spatial index holds the part by: its courtyard, grown to
+    /// take in the copper drawn on its pads where that reaches past it.
+    ///
+    /// A courtyard a file states, or one derived from the pads' own shapes,
+    /// need not cover a bar drawn out from an anchor; two parts whose drawn
+    /// copper meets beyond both courtyards were never put to the checker as a
+    /// pair.
+    pub fn indexed_box(&self) -> Rect {
+        self.pads.iter().fold(self.courtyard, |acc, pad| {
+            pad.drawn
+                .iter()
+                .flat_map(super::DrawnCopper::convex_pieces)
+                .fold(acc, |acc, piece| {
+                    piece.core.iter().fold(acc, |acc, &corner| {
+                        let at = place_pad(pad.position, corner, pad.rotation);
+                        acc.union(&Rect::from_center_half_size(at, piece.radius, piece.radius))
+                    })
+                })
+        })
+    }
+
     /// Whether this footprint is mechanical: a mounting hole, a tooling hole,
     /// a fiducial-free bracket cutout - something the board carries but nobody
     /// solders.
@@ -1041,7 +1070,12 @@ pub fn mirrored_to_bottom(footprint: &Footprint) -> Footprint {
                 slot: None,
                 layers: pad.layers.iter().map(|layer| flip(*layer)).collect(),
                 mask_margin: None,
-                clearance: None,
+                // What other copper keeps from the pad does not change with
+                // the side it is on.
+                clearance: pad.clearance,
+                // Drawn copper is mirrored in the pad's own frame, the way the
+                // pad's turn is run the other way.
+                drawn: pad.drawn.iter().map(mirror_drawn).collect(),
                 // A mirror runs a turn the other way.
                 rotation: Rotation((-pad.rotation.0).rem_euclid(360_000)),
                 // The flip runs the offset the same way it runs the position.
@@ -1095,6 +1129,24 @@ pub fn base_name(name: &str) -> &str {
 /// Mirror about the footprint's own y axis.
 fn mirror_point(point: Point) -> Point {
     Point::new(Nm(-point.x.0), point.y)
+}
+
+/// Drawn copper turned over with its pad.
+fn mirror_drawn(drawn: &super::DrawnCopper) -> super::DrawnCopper {
+    use super::DrawnCopper;
+    match drawn {
+        DrawnCopper::Filled(corners) => {
+            DrawnCopper::Filled(corners.iter().copied().map(mirror_point).collect())
+        }
+        DrawnCopper::Stroke { path, width } => DrawnCopper::Stroke {
+            path: path.iter().copied().map(mirror_point).collect(),
+            width: *width,
+        },
+        DrawnCopper::Dot { centre, radius } => DrawnCopper::Dot {
+            centre: mirror_point(*centre),
+            radius: *radius,
+        },
+    }
 }
 
 /// A rectangle mirrored is still a rectangle, with its corners swapped in x.
@@ -1291,6 +1343,7 @@ mod tests {
             layers: vec![Layer::TopCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         assert!(smd.is_smd());
@@ -1307,6 +1360,7 @@ mod tests {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         assert!(!tht.is_smd());
@@ -1394,6 +1448,7 @@ mod tests {
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation,
         }
     }
@@ -1430,5 +1485,57 @@ mod tests {
         .with_courtyard_holding_its_pads();
         let bottom = mirrored_to_bottom(&footprint);
         assert_eq!(bottom.pads[0].rotation, Rotation::DEG_270);
+    }
+
+    #[test]
+    fn copper_drawn_on_a_pad_is_mirrored_with_the_part_and_keeps_its_figure() {
+        use super::super::DrawnCopper;
+        let mut pad = header_pad(Rotation::ZERO);
+        pad.clearance = Some(Nm::from_mm(0.5));
+        pad.drawn = vec![
+            DrawnCopper::Filled(vec![
+                Point::from_mm(0.5, 0.0),
+                Point::from_mm(2.0, 0.0),
+                Point::from_mm(2.0, 1.0),
+            ]),
+            DrawnCopper::Stroke {
+                path: vec![Point::from_mm(1.0, 0.5), Point::from_mm(3.0, 0.5)],
+                width: Nm::from_mm(0.2),
+            },
+            DrawnCopper::Dot {
+                centre: Point::from_mm(1.5, -1.0),
+                radius: Nm::from_mm(0.3),
+            },
+        ];
+        let footprint = Footprint {
+            placement_origin: None,
+            name: "HDR".into(),
+            description: String::new(),
+            pads: vec![pad],
+            bounds: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
+            courtyard: Rect::from_points(Point::ORIGIN, Point::ORIGIN),
+            silk: Vec::new(),
+        }
+        .with_courtyard_holding_its_pads();
+        let bottom = mirrored_to_bottom(&footprint);
+        assert_eq!(bottom.pads[0].clearance, Some(Nm::from_mm(0.5)));
+        assert_eq!(
+            bottom.pads[0].drawn,
+            vec![
+                DrawnCopper::Filled(vec![
+                    Point::from_mm(-0.5, 0.0),
+                    Point::from_mm(-2.0, 0.0),
+                    Point::from_mm(-2.0, 1.0),
+                ]),
+                DrawnCopper::Stroke {
+                    path: vec![Point::from_mm(-1.0, 0.5), Point::from_mm(-3.0, 0.5)],
+                    width: Nm::from_mm(0.2),
+                },
+                DrawnCopper::Dot {
+                    centre: Point::from_mm(-1.5, -1.0),
+                    radius: Nm::from_mm(0.3),
+                },
+            ]
+        );
     }
 }

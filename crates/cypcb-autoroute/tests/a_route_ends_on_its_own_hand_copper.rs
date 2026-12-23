@@ -54,6 +54,7 @@ fn board_with_j2_on(
                     layers: vec![layer],
                     mask_margin: None,
                     clearance: None,
+                    drawn: Vec::new(),
                     rotation: Rotation::ZERO,
                 }],
             }

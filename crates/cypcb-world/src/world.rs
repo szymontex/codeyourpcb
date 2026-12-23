@@ -663,7 +663,8 @@ impl BoardWorld {
     /// extent hides every violation on the pads that fall outside that box - a
     /// fixed 1mm box misses most of an LQFP. Measured on the multi_ic benchmark:
     /// 64 violations reported through a 1mm box against 127 through real
-    /// courtyards, on byte-identical routing.
+    /// courtyards, on byte-identical routing. The box is the courtyard grown to
+    /// the copper drawn on the pads (`Footprint::indexed_box`).
     ///
     /// A footprint the library does not know still falls back to a 1mm box,
     /// because there is nothing better to say about it.
@@ -675,7 +676,7 @@ impl BoardWorld {
         self.rebuild_spatial_index_with_traces(|name| {
             library
                 .get(name)
-                .map(|footprint| footprint.courtyard)
+                .map(|footprint| footprint.indexed_box())
                 .unwrap_or_else(|| {
                     Rect::from_center_size(Point::ORIGIN, (Nm::from_mm(1.0), Nm::from_mm(1.0)))
                 })

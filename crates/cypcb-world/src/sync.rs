@@ -2358,6 +2358,7 @@ fn convert_footprint_def(fp_def: &FootprintDef, copper_layers: u8) -> Footprint 
                     // second opens the mask to the edge of the copper.
                     mask_margin: p.mask_margin.as_ref().map(|m| m.to_nm()),
                     clearance: p.clearance.as_ref().map(|c| c.to_nm()),
+                    drawn: Vec::new(),
                     layers: if is_tht {
                         // A drilled hole goes through the whole board, so its
                         // copper is on every copper layer the board has - not just

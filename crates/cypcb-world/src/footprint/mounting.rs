@@ -52,6 +52,7 @@ fn mounting_hole(name: &str, screw: &str, drill: Nm) -> Footprint {
             layers: Vec::new(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         }],
         bounds: Rect::from_center_size(Point::ORIGIN, (drill, drill)),

@@ -51,6 +51,7 @@ fn pad(shape: PadShape, width_mm: f64, height_mm: f64) -> PadDef {
         layers: vec![Layer::TopCopper],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
     }
 }

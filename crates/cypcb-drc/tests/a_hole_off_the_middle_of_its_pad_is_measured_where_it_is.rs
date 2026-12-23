@@ -41,6 +41,7 @@ fn pad(
         layers: vec![Layer::TopCopper, Layer::BottomCopper],
         mask_margin: None,
         clearance: None,
+        drawn: Vec::new(),
         rotation: Rotation::ZERO,
         hole_offset: offset.map(|(x, y)| Point::from_mm(x, y)),
     }

@@ -60,6 +60,7 @@ fn board_with_slots(positions: &[(f64, f64)]) -> BoardWorld {
                 ],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             }],
             ..base

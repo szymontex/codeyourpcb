@@ -122,6 +122,7 @@ pub fn gullwing_footprint(
             layers: layers.clone(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         });
     }
@@ -142,6 +143,7 @@ pub fn gullwing_footprint(
             layers: layers.clone(),
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         });
     }
@@ -282,6 +284,7 @@ pub fn sot23() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             // Pin 2: left side, bottom
@@ -296,6 +299,7 @@ pub fn sot23() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             // Pin 3: right side, centre
@@ -310,6 +314,7 @@ pub fn sot23() -> Footprint {
                 layers,
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
         ],
@@ -377,6 +382,7 @@ pub fn sot23_5() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -390,6 +396,7 @@ pub fn sot23_5() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -403,6 +410,7 @@ pub fn sot23_5() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             // Pins 4-5: right side, bottom to top
@@ -417,6 +425,7 @@ pub fn sot23_5() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
             PadDef {
@@ -430,6 +439,7 @@ pub fn sot23_5() -> Footprint {
                 layers,
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             },
         ],
@@ -507,6 +517,7 @@ pub fn tqfp32() -> Footprint {
                 layers: layers.clone(),
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: Rotation::ZERO,
             });
             pin_num += 1;

@@ -208,7 +208,9 @@ impl DrcRule for ClearanceRule {
             // may still miss the box.
             let mut reach = entry.envelope;
             for pad in pad_map.get(&entry.entity.index()).into_iter().flatten() {
-                reach.merge(&pad.copper.bounds());
+                for copper in pad.all_copper() {
+                    reach.merge(&copper.bounds());
+                }
             }
             let query_min = Point::new(
                 Nm(reach.lower()[0] - widest.0),
@@ -438,15 +440,17 @@ impl DrcRule for ClearanceRule {
                                 Some(pads) if pads.is_empty() => no_copper_in_reach = true,
                                 Some(pads) => {
                                     for pad in pads {
-                                        let (at, d) = poly.to_copper(&pad.copper);
-                                        let here = [at.x.0, at.y.0];
-                                        measured.push((
-                                            at,
-                                            d,
-                                            [(here, here); 2],
-                                            Some(pad.copper.core.lower()),
-                                            poly_asks.max(pad_asks(pad)),
-                                        ));
+                                        for copper in pad.all_copper() {
+                                            let (at, d) = poly.to_copper(copper);
+                                            let here = [at.x.0, at.y.0];
+                                            measured.push((
+                                                at,
+                                                d,
+                                                [(here, here); 2],
+                                                Some(pad.copper.core.lower()),
+                                                poly_asks.max(pad_asks(pad)),
+                                            ));
+                                        }
                                     }
                                 }
                                 None => {
@@ -518,13 +522,13 @@ impl DrcRule for ClearanceRule {
                                 Vec::new()
                             }
                             Some(pads) => {
-                                per_segment_to_copper(t, &asked(&pads, pad_asks), side_a_asks)
+                                per_segment_to_copper(t, &keyed(&pads, pad_asks), side_a_asks)
                             }
-                            None => per_segment_to_copper(
-                                t,
-                                &[(&shape_of(b_idx, &candidate.envelope), side_b_asks)],
-                                side_a_asks,
-                            ),
+                            None => {
+                                let shape = shape_of(b_idx, &candidate.envelope);
+                                let key = shape.core.lower();
+                                per_segment_to_copper(t, &[(&shape, side_b_asks, key)], side_a_asks)
+                            }
                         },
                         (None, Some(t)) => match copper_of(a_idx, candidate.layer_mask, net_b) {
                             Some(pads) if pads.is_empty() => {
@@ -532,13 +536,13 @@ impl DrcRule for ClearanceRule {
                                 Vec::new()
                             }
                             Some(pads) => {
-                                per_segment_to_copper(t, &asked(&pads, pad_asks), side_b_asks)
+                                per_segment_to_copper(t, &keyed(&pads, pad_asks), side_b_asks)
                             }
-                            None => per_segment_to_copper(
-                                t,
-                                &[(&shape_of(a_idx, &entry.envelope), side_a_asks)],
-                                side_b_asks,
-                            ),
+                            None => {
+                                let shape = shape_of(a_idx, &entry.envelope);
+                                let key = shape.core.lower();
+                                per_segment_to_copper(t, &[(&shape, side_a_asks, key)], side_b_asks)
+                            }
                         },
                         // Neither is a trace: vias and pads. A component stands for
                         // its pads, a via for its disc, anything else for its own
@@ -878,6 +882,16 @@ pub(crate) struct PadBox {
     /// What other copper keeps from this pad when the pad or its footprint
     /// states its own figure, in place of what its net asks.
     pub(crate) clearance: Option<Nm>,
+    /// The copper drawn on the pad beside its shape, as convex pieces in board
+    /// coordinates; empty for nearly every pad. See `PadDef::drawn`.
+    pub(crate) drawn: Vec<Copper>,
+}
+
+impl PadBox {
+    /// All of the pad's copper: its shape, then what is drawn on it.
+    pub(crate) fn all_copper(&self) -> impl Iterator<Item = &Copper> {
+        std::iter::once(&self.copper).chain(&self.drawn)
+    }
 }
 
 /// Every component's pad copper, keyed by entity index.
@@ -947,6 +961,7 @@ pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>
                     copper,
                     layer_mask,
                     clearance: pad.clearance,
+                    drawn: drawn_copper(pad, position, degrees),
                     net: pin_nets
                         .get(&index)
                         .and_then(|by_pin| by_pin.get(&pad.number))
@@ -959,6 +974,57 @@ pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>
     }
 
     out
+}
+
+/// The copper drawn on one pad of a part placed at `position`, turned
+/// `degrees`, as convex pieces: each point of each piece is placed the way the
+/// corners of the pad's shape are.
+pub(crate) fn drawn_copper(
+    pad: &cypcb_world::footprint::PadDef,
+    position: Point,
+    degrees: f64,
+) -> Vec<Copper> {
+    use cypcb_world::components::{place_pad, Rotation};
+
+    if pad.drawn.is_empty() {
+        return Vec::new();
+    }
+    let rotation = Rotation::from_degrees(degrees);
+    let centre = place_pad(position, pad.position, rotation);
+    let turn = Rotation(rotation.0 + pad.rotation.0);
+    pad.drawn
+        .iter()
+        .flat_map(|drawn| drawn.convex_pieces())
+        .filter_map(|piece| {
+            let placed: Vec<[i64; 2]> = piece
+                .core
+                .iter()
+                .map(|&p| {
+                    let at = place_pad(centre, p, turn);
+                    [at.x.0, at.y.0]
+                })
+                .collect();
+            let lo = [
+                placed.iter().map(|p| p[0]).min()?,
+                placed.iter().map(|p| p[1]).min()?,
+            ];
+            let hi = [
+                placed.iter().map(|p| p[0]).max()?,
+                placed.iter().map(|p| p[1]).max()?,
+            ];
+            let turned = match placed.as_slice() {
+                [_] => None,
+                [a, b] => Some([*a, *b, *b, *a]),
+                [a, b, c] => Some([*a, *b, *c, *c]),
+                _ => return None,
+            };
+            Some(Copper {
+                core: AABB::from_corners(lo, hi),
+                radius: piece.radius.0,
+                turned,
+            })
+        })
+        .collect()
 }
 
 /// The copper of one pad of a part placed at `position`, turned `degrees`.
@@ -1023,7 +1089,26 @@ pub(crate) fn pad_copper(
 /// The copper out of a list of pads, once the net filtering is done, each with
 /// the clearance its own net asks for.
 fn asked<'a>(pads: &[&'a PadBox], asks: impl Fn(&PadBox) -> i64) -> Vec<(&'a Copper, i64)> {
-    pads.iter().map(|pad| (&pad.copper, asks(pad))).collect()
+    pads.iter()
+        .flat_map(|pad| {
+            let asked = asks(pad);
+            pad.all_copper().map(move |copper| (copper, asked))
+        })
+        .collect()
+}
+
+/// As `asked`, each piece with the pad it belongs to, named by its shape's
+/// corner: two pieces of one pad beside a track are one place, not two.
+fn keyed<'a>(
+    pads: &[&'a PadBox],
+    asks: impl Fn(&PadBox) -> i64,
+) -> Vec<(&'a Copper, i64, [i64; 2])> {
+    pads.iter()
+        .flat_map(|pad| {
+            let (asked, key) = (asks(pad), pad.copper.core.lower());
+            pad.all_copper().map(move |copper| (copper, asked, key))
+        })
+        .collect()
 }
 
 /// Copper as the checker measures it: a box grown by a radius.
@@ -1247,7 +1332,11 @@ impl EntryCopper {
     pub(crate) fn pieces(&self, entry: &cypcb_world::SpatialEntry) -> Vec<Piece> {
         let index = entry.entity.index();
         if let Some(pads) = self.pads.get(&index).filter(|pads| !pads.is_empty()) {
-            return pads.iter().map(|pad| Piece::Area(pad.copper)).collect();
+            return pads
+                .iter()
+                .flat_map(PadBox::all_copper)
+                .map(|copper| Piece::Area(*copper))
+                .collect();
         }
         if let Some(via) = self.vias.get(&index) {
             return vec![Piece::Area(*via)];
@@ -1310,15 +1399,19 @@ fn nearest_pad_pair(
             (Some(net_a), Some(net_b)) => net_a != net_b,
             _ => true,
         })
-        .map(|(pad_a, pad_b)| {
-            (
-                midpoint(
-                    aabb_center(&pad_a.copper.core),
-                    aabb_center(&pad_b.copper.core),
-                ),
-                copper_distance(&pad_a.copper, &pad_b.copper),
-                asks(pad_a).max(asks(pad_b)),
-            )
+        .filter_map(|(pad_a, pad_b)| {
+            // The nearest of the pieces of the two pads.
+            let (at, distance) = pad_a
+                .all_copper()
+                .flat_map(|a| pad_b.all_copper().map(move |b| (a, b)))
+                .map(|(a, b)| {
+                    (
+                        midpoint(aabb_center(&a.core), aabb_center(&b.core)),
+                        copper_distance(a, b),
+                    )
+                })
+                .min_by_key(|&(_, distance)| distance)?;
+            Some((at, distance, asks(pad_a).max(asks(pad_b))))
         })
         .min_by_key(|&(_, distance, asks)| (distance.saturating_sub(asks), distance))
 }
@@ -1624,13 +1717,13 @@ fn lower_end_first(segment: &TraceLine) -> Stretch {
 /// `esp32_starter`, one row whole and two in halves.
 fn per_segment_to_copper(
     trace: &TraceData,
-    copper: &[(&Copper, i64)],
+    copper: &[(&Copper, i64, [i64; 2])],
     trace_asks: i64,
 ) -> Vec<Measured> {
     let mut out = Vec::new();
     for seg in &trace.segments {
         let s = lower_end_first(seg);
-        for &(piece, piece_asks) in copper {
+        for &(piece, piece_asks, key) in copper {
             let asks = trace_asks.max(piece_asks);
             let limit = asks + seg.half_width;
             let (at, distance) = segment_to_copper_distance(s.0, s.1, piece);
@@ -1639,7 +1732,7 @@ fn per_segment_to_copper(
             }
             let run = stretch(s, limit, |p| copper_distance(&Copper::circle(p, 0), piece));
             let gap = (distance - seg.half_width).max(0);
-            out.push((at, gap, [run; 2], Some(piece.core.lower()), asks));
+            out.push((at, gap, [run; 2], Some(key), asks));
         }
     }
     out
@@ -2741,6 +2834,7 @@ mod tests {
             layers: vec![Layer::TopCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: turn,
         };
         let at = Point::from_mm(10.0, 10.0);
@@ -2772,6 +2866,7 @@ mod tests {
             layers: vec![Layer::TopCopper],
             mask_margin: None,
             clearance: None,
+            drawn: Vec::new(),
             rotation: Rotation::ZERO,
         };
         let bar = pad_copper(&pad(4.0, 0.4), Point::ORIGIN, 45.0);

@@ -204,3 +204,39 @@ fn a_saved_design_is_checked_by_its_figures_and_written_back_with_them() {
     let written = convert("to-kicad", &design, &dir.join("back.kicad_pcb"));
     assert_eq!(written.matches("(clearance 0.5)").count(), 1, "{written}");
 }
+
+#[test]
+fn a_part_on_the_bottom_keeps_the_figures_of_its_pads() {
+    // A design places a bottom part by flipping its footprint over once, and
+    // the flip has to carry what each pad asks of other copper. The part, its
+    // pads and the track all sit on B.Cu; the track runs 0.2mm of board from
+    // both pads, which ask 0.5mm by their footprint.
+    let dir = cypcb_fixtures::scratch_dir("cypcb-own-clearance-bottom");
+    let kicad = dir.join("board.kicad_pcb");
+    let source = board("(clearance 0.5)", "", NEAR)
+        .replace(
+            r#"(footprint "PAIR" (layer "F.Cu")"#,
+            r#"(footprint "PAIR" (layer "B.Cu")"#,
+        )
+        .replace(r#"(layers "F.Cu")"#, r#"(layers "B.Cu")"#)
+        .replace(
+            "(start 5 10.8) (end 10 10.8) (width 0.2) (layer \"F.Cu\")",
+            "(start 5 10.8) (end 15 10.8) (width 0.2) (layer \"B.Cu\")",
+        );
+    assert_eq!(source.matches("B.Cu").count(), 5, "{source}");
+    std::fs::write(&kicad, source).expect("the fixture is writable");
+    let design = dir.join("board.cypcb");
+    let saved = convert("from-kicad", &kicad, &design);
+    assert!(
+        saved.contains("bottom"),
+        "the part is saved on the bottom:\n{saved}"
+    );
+
+    let said = check_path(&design);
+    // One row is listed per contact, so the two pads come as one row and the
+    // count of clearance rows behind it.
+    let rows = rows_at_u1(&said);
+    assert_eq!(rows.len(), 1, "{saved}\n{said}");
+    assert!(rows[0].contains("0.20mm actual, 0.50mm required"), "{said}");
+    assert!(said.contains("clearance: 2"), "{said}");
+}

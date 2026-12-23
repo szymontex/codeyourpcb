@@ -62,6 +62,7 @@ fn board(
                 layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
                 mask_margin: None,
                 clearance: None,
+                drawn: Vec::new(),
                 rotation: own,
             }],
             bounds: body,
