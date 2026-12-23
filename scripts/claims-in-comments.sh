@@ -38,7 +38,10 @@ cd "$(dirname "$0")/.." || exit 2
 # landing 0.0635mm from a pad that asks 0.127mm is named by the tests of the
 # edge change, which state the same half track when they work out where the
 # band along the board edge ends; the count fell by that one.
-BASELINE_UNREAD=30
+# 29 since 2026-12-23: the 2.7mm in the doc example on `ast.rs` is named by
+# the differential test of a pad's layers, whose unplated hole is 2.7mm; the
+# count fell by that one.
+BASELINE_UNREAD=29
 
 MODE=${1:-count}
 
