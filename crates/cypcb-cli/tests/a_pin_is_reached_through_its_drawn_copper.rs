@@ -94,3 +94,22 @@ fn two_pads_of_one_net_are_joined_by_their_drawn_copper() {
     let said = check("two-bars", &board("15.9", other));
     assert!(cut_off(&said).is_empty(), "{said}");
 }
+
+#[test]
+fn a_pour_that_covers_only_the_drawn_copper_reaches_the_pin() {
+    // A pour on `A` over the bar's far end and nowhere near the anchor; the
+    // track from `U2` ends inside it.
+    let pour = r#"  (zone (net 1) (net_name "A") (layer "F.Cu") (hatch edge 0.5)
+    (connect_pads yes (clearance 0.2)) (min_thickness 0.2)
+    (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+    (polygon (pts (xy 12 9) (xy 15 9) (xy 15 11) (xy 12 11))))"#;
+    let said = check("pour", &board("14", pour));
+    assert!(cut_off(&said).is_empty(), "{said}");
+    // The control: the same pour moved 0.5mm past the bar's end.
+    let away = pour.replace(
+        "(xy 12 9) (xy 15 9) (xy 15 11) (xy 12 11)",
+        "(xy 13.5 9) (xy 15 9) (xy 15 11) (xy 13.5 11)",
+    );
+    let said = check("pour-away", &board("14", &away));
+    assert_eq!(cut_off(&said).len(), 1, "{said}");
+}
