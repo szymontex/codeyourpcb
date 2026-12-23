@@ -785,6 +785,7 @@ fn a_text_off_the_legend_is_reported() {
         position: cypcb_core::Point::from_mm(10.0, 15.0),
         layer: cypcb_world::Layer::TopCopper,
         height: BoardText::DEFAULT_HEIGHT,
+        copper: None,
     },));
     assert_eq!(
         not_written(&mut world),

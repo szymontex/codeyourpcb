@@ -135,6 +135,7 @@ fn board(split: bool) -> (BoardWorld, FootprintLibrary) {
             position: Point::from_mm(*x, 26.0),
             layer: Layer::TopSilk,
             height: BoardText::DEFAULT_HEIGHT,
+            copper: None,
         });
         apart.push((i, text));
     }

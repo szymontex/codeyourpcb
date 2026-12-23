@@ -968,6 +968,31 @@ Every part's designator is already printed without being asked for. This is for
 what the design wants to say that is not a designator - a revision, a label
 beside a connector, a polarity mark's word.
 
+### Words in copper
+
+```
+text "TOP" {
+    at 10mm, 3mm
+    layer top
+    height 2mm
+    copper 0.3mm
+}
+```
+
+`copper` makes the letters copper rather than ink, each stroke as wide as it
+says. `layer` then names a copper layer the way a trace does: `top`, `bottom`
+or `inner1` to `inner4`, and a name that is not a copper layer is refused. The
+letters are etched into that layer's copper file, belong to no net, and every
+pour on the layer keeps its clearance from them. `at` is the middle of the
+letters' box.
+
+A KiCad board's `gr_text` on a copper layer comes in as words in copper.
+`from-kicad` names the ones it cannot draw where KiCad does: a turned text, a
+text on more than one line, a text knocked out of a filled box, and a text with
+a variable such as `${REVISION}` that KiCad fills in from the project. The
+letters are this project's own font, not KiCad's, so a word keeps its height
+and its middle, or the edge its `justify` names, and its width is this font's.
+
 ## Dimensions
 
 What the board measures, written down so a fabricator can check it:

@@ -331,3 +331,35 @@ fn both_readers_refuse_a_layer_named_twice() {
         "the hand reader took it"
     );
 }
+
+#[test]
+fn both_readers_read_words_in_copper() {
+    // `from-kicad` writes one for every KiCad text on a copper layer.
+    let source =
+        "text \"TOP\" {\n    at 10mm, 22mm\n    layer top\n    height 2mm\n    copper 0.3mm\n}\n\n\
+                  text \"IN\" {\n    at 20mm, 15mm\n    layer inner1\n    copper 0.2mm\n}\n\n\
+                  text \"REV A\" {\n    at 5mm, 5mm\n}\n";
+    let (expected, actual) = (parse(source), reader::read(source));
+    assert!(expected.errors.is_empty(), "{:?}", expected.errors);
+    assert!(actual.errors.is_empty(), "{:?}", actual.errors);
+    assert_eq!(shape(&expected.value), shape(&actual.value));
+    let words = |file: &cypcb_parser::ast::SourceFile| -> Vec<(Option<String>, Option<i64>)> {
+        file.definitions
+            .iter()
+            .filter_map(|definition| match definition {
+                cypcb_parser::Definition::Text(text) => Some((
+                    text.layer.clone(),
+                    text.copper.as_ref().map(|width| width.to_nm().0),
+                )),
+                _ => None,
+            })
+            .collect()
+    };
+    let read = vec![
+        (Some("top".to_string()), Some(300_000)),
+        (Some("inner1".to_string()), Some(200_000)),
+        (None, None),
+    ];
+    assert_eq!(words(&actual.value), read);
+    assert_eq!(words(&expected.value), read);
+}

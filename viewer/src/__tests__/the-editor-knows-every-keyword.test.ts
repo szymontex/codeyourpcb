@@ -74,7 +74,7 @@ describe('the editor knows every keyword', () => {
     const properties = new Set((cypcbLanguage as unknown as { properties: string[] }).properties);
     for (const word of ['value', 'at', 'rotate', 'lcsc', 'width', 'clearance', 'current',
       'from', 'to', 'path', 'layer', 'via', 'locked', 'bounds', 'stackup',
-      'description', 'pad', 'courtyard', 'silk', 'point', 'implements']) {
+      'description', 'pad', 'courtyard', 'silk', 'point', 'implements', 'height', 'copper']) {
       expect(properties.has(word), `${word} is a property the editor does not colour`).toBe(true);
     }
   });

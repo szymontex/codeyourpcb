@@ -223,6 +223,7 @@ impl FromKicadCommand {
             .zone_refusals
             .iter()
             .chain(parsed.metadata.stackup_refusals.iter())
+            .chain(parsed.metadata.text_refusals.iter())
         {
             eprintln!("Warning: {refusal}");
         }

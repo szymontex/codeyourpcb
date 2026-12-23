@@ -2060,10 +2060,13 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             .collect()
     };
     for text in &texts {
-        let layer = if text.layer == crate::Layer::BottomSilk {
-            "bottom"
-        } else {
-            "top"
+        // Copper letters name their copper layer the way a trace does; ink
+        // names its side.
+        let layer = match (text.copper, text.layer) {
+            (Some(_), crate::Layer::BottomCopper) => "bottom".to_string(),
+            (Some(_), crate::Layer::Inner(n)) => format!("inner{}", n + 1),
+            (_, crate::Layer::BottomSilk) => "bottom".to_string(),
+            _ => "top".to_string(),
         };
         let _ = writeln!(out, "text {} {{", quoted(&text.content));
         let _ = writeln!(
@@ -2074,13 +2077,19 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         );
         let _ = writeln!(out, "    layer {layer}");
         let _ = writeln!(out, "    height {}mm", format_mm(text.height.to_mm()));
+        if let Some(width) = text.copper {
+            let _ = writeln!(out, "    copper {}mm", format_mm(width.to_mm()));
+        }
         let _ = writeln!(out, "}}");
         let _ = writeln!(out);
     }
 
     let off_the_legend = texts
         .iter()
-        .filter(|text| !matches!(text.layer, crate::Layer::TopSilk | crate::Layer::BottomSilk))
+        .filter(|text| {
+            text.copper.is_none()
+                && !matches!(text.layer, crate::Layer::TopSilk | crate::Layer::BottomSilk)
+        })
         .count();
     if off_the_legend > 0 {
         not_written.push(format!(

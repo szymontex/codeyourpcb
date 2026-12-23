@@ -102,6 +102,9 @@ pub fn load_kicad(path: &Path) -> Result<LoadedBoard> {
     for note in &parsed.metadata.placement_notes {
         eprintln!("warning: {note}");
     }
+    for refusal in &parsed.metadata.text_refusals {
+        eprintln!("warning: {refusal}");
+    }
 
     let mut world = parsed.world;
     let library = parsed.library;

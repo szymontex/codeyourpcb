@@ -568,7 +568,12 @@ impl PcbEngine {
             }
         };
 
-        for refusal in &parsed.metadata.zone_refusals {
+        for refusal in parsed
+            .metadata
+            .zone_refusals
+            .iter()
+            .chain(parsed.metadata.text_refusals.iter())
+        {
             self.diagnostics
                 .push(SourceDiagnostic::from_span(refusal.clone(), source, 0, 0));
         }

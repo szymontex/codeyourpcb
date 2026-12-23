@@ -928,7 +928,7 @@ pub fn sync_ast_to_world(
                 // Already applied above, before any net could overwrite it.
             }
             Definition::Text(text) => {
-                sync_board_text(text, world);
+                sync_board_text(text, world, source, &mut result);
             }
             Definition::Dimension(dimension) => {
                 world.ecs_mut().spawn(crate::components::BoardDimension {
@@ -1691,17 +1691,42 @@ fn sync_net(
 /// The letters themselves are drawn where every designator is drawn, from the
 /// same stroke font, so what the checker measures and what the exporter prints
 /// stay one thing. This only records what was asked for and where.
-fn sync_board_text(text_def: &cypcb_parser::ast::TextDef, world: &mut BoardWorld) {
-    let layer = match text_def
-        .layer
-        .as_deref()
-        .map(|name| name.to_ascii_lowercase())
-        .as_deref()
-    {
-        Some("bottom") => crate::Layer::BottomSilk,
-        // Top, all, unnamed or a word this does not know: a legend a person
-        // reads is on the side a person looks at.
-        _ => crate::Layer::TopSilk,
+///
+/// Copper letters are on a copper layer, named the way a trace names one, and
+/// a name that is not a copper layer is refused: copper put where the design
+/// did not say is copper that can short.
+fn sync_board_text(
+    text_def: &cypcb_parser::ast::TextDef,
+    world: &mut BoardWorld,
+    source: &str,
+    result: &mut SyncResult,
+) {
+    let copper = text_def.copper.as_ref().map(|width| width.to_nm());
+    let layer = if copper.is_some() {
+        let name = text_def.layer.as_deref().unwrap_or("top");
+        match parse_layer_name(name) {
+            Some(layer) => layer,
+            None => {
+                result.errors.push(SyncError::UnknownLayer {
+                    layer: name.to_string(),
+                    src: source.to_string(),
+                    span: span_to_source_span(&text_def.span),
+                });
+                return;
+            }
+        }
+    } else {
+        match text_def
+            .layer
+            .as_deref()
+            .map(|name| name.to_ascii_lowercase())
+            .as_deref()
+        {
+            Some("bottom") => crate::Layer::BottomSilk,
+            // Top, all, unnamed or a word this does not know: a legend a person
+            // reads is on the side a person looks at.
+            _ => crate::Layer::TopSilk,
+        }
     };
 
     world.ecs_mut().spawn(crate::components::BoardText {
@@ -1713,6 +1738,7 @@ fn sync_board_text(text_def: &cypcb_parser::ast::TextDef, world: &mut BoardWorld
             .as_ref()
             .map(|height| height.to_nm())
             .unwrap_or(crate::components::BoardText::DEFAULT_HEIGHT),
+        copper,
     });
 }
 

@@ -153,6 +153,9 @@ pub fn export_copper_layer_with(
     // in the board as copper when the board asks for them.
     export_teardrops(world, layer, &mut drawing_commands, format);
 
+    // Words in copper, drawn as strokes like a track.
+    export_copper_letters(world, layer, &mut apertures, &mut drawing_commands, format);
+
     // Fill any copper pour on this layer, last, so the regions are cut around
     // copper that is already placed.
     export_pours(world, library, layer, pour, &mut drawing_commands, format);
@@ -272,6 +275,39 @@ fn export_traces(
             output.push_str(&format!("X{}Y{}D01*\n", x, y)); // D01 = draw
             pen = Some(end);
         }
+    }
+}
+
+/// Draw the copper letters of this layer, a stroke at a time.
+///
+/// A word on a copper layer is etched like a track. Until this was written a
+/// KiCad board's copper legend never reached its copper file, and `kicad-cli`
+/// draws every one of them.
+fn export_copper_letters(
+    world: &mut BoardWorld,
+    layer: Layer,
+    apertures: &mut ApertureManager,
+    output: &mut String,
+    format: &CoordinateFormat,
+) {
+    let mut pen: Option<cypcb_core::Point> = None;
+    let mut aperture: Option<cypcb_core::Nm> = None;
+    for (start, end, width) in cypcb_world::silk_text::copper_letters(world, layer) {
+        if aperture != Some(width) {
+            let dcode = apertures.get_or_create(ApertureShape::Circle { diameter: width.0 });
+            output.push_str(&format!("D{dcode}*\n"));
+            aperture = Some(width);
+            pen = None;
+        }
+        if pen != Some(start) {
+            let x = nm_to_gerber(start.x.0, format);
+            let y = nm_to_gerber(start.y.0, format);
+            output.push_str(&format!("X{}Y{}D02*\n", x, y));
+        }
+        let x = nm_to_gerber(end.x.0, format);
+        let y = nm_to_gerber(end.y.0, format);
+        output.push_str(&format!("X{}Y{}D01*\n", x, y));
+        pen = Some(end);
     }
 }
 
