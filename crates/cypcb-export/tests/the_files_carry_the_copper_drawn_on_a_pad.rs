@@ -65,6 +65,13 @@ impl Part {
         }
     }
 
+    /// The same, on a pad that lists paste too.
+    fn pasted(drawn: Vec<DrawnCopper>) -> Self {
+        let mut part = Part::with(drawn);
+        part.layers.push(Layer::TopPaste);
+        part
+    }
+
     fn board(&self) -> (BoardWorld, FootprintLibrary) {
         let body = Rect::from_center_size(Point::ORIGIN, (Nm::from_mm(5.0), Nm::from_mm(5.0)));
         let mut world = BoardWorld::new();
@@ -438,10 +445,13 @@ fn the_mask_opens_round_the_bar_by_the_pad_s_own_margin() {
 }
 
 #[test]
-fn the_paste_prints_the_bar_with_its_anchor() {
-    // The paste file takes every surface pad on the copper, as it does for
-    // the anchor; the bar goes where its anchor goes.
-    let paste = Part::with(vec![bar()]).paste(&MaskPasteConfig::default());
+fn the_paste_prints_the_bar_only_when_the_pad_asks_for_paste() {
+    // A solder jumper lists copper and mask: no paste on the anchor or the bar.
+    let none = Part::with(vec![bar()]).paste(&MaskPasteConfig::default());
+    none.assert_clear(10.0, 10.0);
+    none.assert_clear(11.2, 10.0);
+
+    let paste = Part::pasted(vec![bar()]).paste(&MaskPasteConfig::default());
     paste.assert_dark(10.0, 10.0);
     paste.assert_dark(11.45, 10.0);
     paste.assert_clear(11.55, 10.0);
@@ -450,7 +460,7 @@ fn the_paste_prints_the_bar_with_its_anchor() {
 #[test]
 fn the_paste_shrinks_the_bar_toward_the_pad_by_its_ratio() {
     let paste =
-        Part::with(vec![bar()]).paste(&MaskPasteConfig::default().with_paste_reduction(0.5));
+        Part::pasted(vec![bar()]).paste(&MaskPasteConfig::default().with_paste_reduction(0.5));
     // Half the bar: it ends 0.75mm from the pad's middle and is 0.2mm wide.
     paste.assert_dark(10.72, 10.0);
     paste.assert_clear(10.78, 10.0);
@@ -460,7 +470,7 @@ fn the_paste_shrinks_the_bar_toward_the_pad_by_its_ratio() {
 
 #[test]
 fn the_paste_shrinks_a_stroke_s_width_with_it() {
-    let paste = Part::with(vec![DrawnCopper::Stroke {
+    let paste = Part::pasted(vec![DrawnCopper::Stroke {
         path: vec![at(0.0, 0.5), at(1.0, 0.5)],
         width: Nm::from_mm(0.4),
     }])

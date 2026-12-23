@@ -105,9 +105,13 @@ pub fn export_soldermask(
     let mut apertures = ApertureManager::new();
 
     // Determine layer based on side
+    // The pads that ask for an opening: those listing this side's mask, the
+    // way KiCad plots it. Choosing by copper opened every pad on the copper,
+    // a test pad meant to stay covered and a pad drawn on the copper alone
+    // with them.
     let layer = match side {
-        Side::Top => Layer::TopCopper,
-        Side::Bottom => Layer::BottomCopper,
+        Side::Top => Layer::TopMask,
+        Side::Bottom => Layer::BottomMask,
     };
 
     let function = GerberFileFunction::Soldermask(side);
@@ -205,9 +209,12 @@ pub fn export_solderpaste(
     let mut apertures = ApertureManager::new();
 
     // Determine layer based on side
+    // The pads that ask for paste: those listing this side's paste, the way
+    // KiCad plots it. Choosing by copper printed paste on every surface pad,
+    // a solder jumper meant to be bridged by hand among them.
     let layer = match side {
-        Side::Top => Layer::TopCopper,
-        Side::Bottom => Layer::BottomCopper,
+        Side::Top => Layer::TopPaste,
+        Side::Bottom => Layer::BottomPaste,
     };
 
     let function = GerberFileFunction::Solderpaste(side);
@@ -344,10 +351,10 @@ fn export_paste_openings(
                 continue;
             }
 
-            // Only SMD pads get paste (check for no drill)
-            if pad.drill.is_some() {
-                continue; // THT pad, skip
-            }
+            // A drilled pad that lists paste is printed too, as KiCad plots
+            // it: paste in the hole is what such a pad asks for. Measured
+            // 2026-12-23 with kicad-cli 10.0.6 on a through-hole pad listing
+            // `*.Paste`: a flash on both paste files.
 
             // The pad turned with its part - where it lands and the aperture it
             // is flashed with, from the one place a pad is turned.
@@ -577,7 +584,7 @@ mod tests {
                 size: (Nm::from_mm(1.0), Nm::from_mm(1.0)),
                 drill: None, // SMD pad
                 slot: None,
-                layers: vec![Layer::TopCopper],
+                layers: vec![Layer::TopCopper, Layer::TopMask],
                 mask_margin: None,
                 clearance: None,
                 drawn: Vec::new(),

@@ -2195,6 +2195,8 @@ pub(crate) fn parse_pad(
         if is_through_hole {
             layers.push(Layer::TopCopper);
             layers.push(Layer::BottomCopper);
+            layers.push(Layer::TopMask);
+            layers.push(Layer::BottomMask);
         } else {
             layers.push(Layer::TopCopper);
             layers.push(Layer::TopPaste);

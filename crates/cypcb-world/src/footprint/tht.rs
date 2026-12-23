@@ -31,9 +31,15 @@ use cypcb_core::{Nm, Point, Rect};
 use super::library::{Footprint, PadDef};
 use crate::components::{Layer, PadShape, Rotation};
 
-/// Standard through-hole pad layers (top and bottom copper).
+/// Standard through-hole pad layers: copper on both faces, and the mask open
+/// on both, where the joint is soldered and where the lead comes through.
 fn tht_layers() -> Vec<Layer> {
-    vec![Layer::TopCopper, Layer::BottomCopper]
+    vec![
+        Layer::TopCopper,
+        Layer::BottomCopper,
+        Layer::TopMask,
+        Layer::BottomMask,
+    ]
 }
 
 /// Axial 300mil (7.62mm) lead spacing footprint.
@@ -318,9 +324,12 @@ mod tests {
         let fp = axial_300mil();
         let pad = fp.get_pad("1").unwrap();
 
-        // Through-hole pads should be on top and bottom copper
+        // Through-hole pads should be on top and bottom copper, open in the
+        // mask on both faces, and printed with no paste.
         assert!(pad.layers.contains(&Layer::TopCopper));
         assert!(pad.layers.contains(&Layer::BottomCopper));
-        assert_eq!(pad.layers.len(), 2);
+        assert!(pad.layers.contains(&Layer::TopMask));
+        assert!(pad.layers.contains(&Layer::BottomMask));
+        assert_eq!(pad.layers.len(), 4);
     }
 }
