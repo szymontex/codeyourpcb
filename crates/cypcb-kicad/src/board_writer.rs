@@ -833,6 +833,12 @@ fn write_footprints(
             if let Some(clearance) = pad.clearance {
                 let _ = write!(out, " (clearance {})", mm(clearance));
             }
+            // How far the mask opens past this pad when it asks for its own
+            // figure, its footprint's included, so it is written on the pad.
+            // Left out, KiCad opens the pad by the board's figure.
+            if let Some(margin) = pad.mask_margin {
+                let _ = write!(out, " (solder_mask_margin {})", mm(margin));
+            }
             if !pad.drawn.is_empty() {
                 let anchor = if pad.shape == PadShape::Circle {
                     "circle"

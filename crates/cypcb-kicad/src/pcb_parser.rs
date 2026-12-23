@@ -1523,6 +1523,11 @@ fn parse_footprint(
     // What other copper keeps from those of its pads that do not say it
     // themselves.
     let mut footprint_clearance: Option<Nm> = None;
+    // How far the mask opens past those of its pads that do not say it
+    // themselves: `(footprint ... (solder_mask_margin 0.05))`. A pad's own
+    // figure wins over it and it wins over the board's, as `kicad-cli` opens
+    // them. 92 footprints on 4 of KiCad's 132 test boards state one.
+    let mut footprint_mask_margin: Option<Nm> = None;
 
     let children = if elements.is_empty() {
         &[][..]
@@ -1579,6 +1584,13 @@ fn parse_footprint(
                 }
                 "zone_connect" => joined_by = zone_connect(child),
                 "clearance" => footprint_clearance = stated_clearance(child),
+                "solder_mask_margin" => {
+                    footprint_mask_margin = child
+                        .list()
+                        .ok()
+                        .and_then(|list| list.get(1).and_then(get_f64))
+                        .map(Nm::from_mm);
+                }
                 "pad" => {
                     if let Ok(list) = child.list() {
                         if let Some(pad) = parse_pad(&list[1..], kicad_net_map)? {
@@ -1643,7 +1655,7 @@ fn parse_footprint(
                 drill: p.drill,
                 slot: p.slot,
                 layers: p.layers.clone(),
-                mask_margin: p.mask_margin,
+                mask_margin: p.mask_margin.or(footprint_mask_margin),
                 clearance: p.clearance.or(footprint_clearance),
                 drawn: p.drawn.clone(),
                 // "The pad angle in the file is a board frame absolute value. If
