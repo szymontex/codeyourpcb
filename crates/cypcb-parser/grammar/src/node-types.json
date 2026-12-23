@@ -678,6 +678,99 @@
     }
   },
   {
+    "type": "drawn_dot",
+    "named": true,
+    "fields": {
+      "centre": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "drawn_point",
+            "named": true
+          }
+        ]
+      },
+      "radius": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "drawn_fill",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "drawn_point",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "drawn_line",
+    "named": true,
+    "fields": {
+      "width": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    },
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "drawn_point",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "drawn_point",
+    "named": true,
+    "fields": {
+      "x": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      },
+      "y": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "drill_spec",
     "named": true,
     "fields": {
@@ -1294,6 +1387,16 @@
           }
         ]
       },
+      "drawn": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pad_drawn_copper",
+            "named": true
+          }
+        ]
+      },
       "drill": {
         "multiple": false,
         "required": false,
@@ -1392,6 +1495,29 @@
           }
         ]
       }
+    }
+  },
+  {
+    "type": "pad_drawn_copper",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "drawn_dot",
+          "named": true
+        },
+        {
+          "type": "drawn_fill",
+          "named": true
+        },
+        {
+          "type": "drawn_line",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -3486,6 +3612,10 @@
     "named": false
   },
   {
+    "type": "dot",
+    "named": false
+  },
+  {
     "type": "drill",
     "named": false
   },
@@ -3495,6 +3625,10 @@
   },
   {
     "type": "fab",
+    "named": false
+  },
+  {
+    "type": "fill",
     "named": false
   },
   {

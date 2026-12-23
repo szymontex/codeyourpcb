@@ -33,10 +33,10 @@
 use crate::ast::{
     format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
     BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, CurrentUnit, CurrentValue,
-    Definition, DiffPairDef, Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef,
-    Identifier, ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType,
-    ModuleDef, ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints, NetDef,
-    OutlineDef, PadDef, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef,
+    Definition, DiffPairDef, Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef,
+    HatchDef, Identifier, ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef,
+    LayerType, ModuleDef, ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints,
+    NetDef, OutlineDef, PadDef, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef,
     PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile,
     Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef,
     Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef,
@@ -1268,6 +1268,13 @@ impl CypcbParser {
         let rotation = get_child_by_field(node, "rotation")
             .and_then(|n| self.convert_rotation(source, &n, errors));
 
+        // `{ fill ... line ... dot ... }`, the same block the hand reader
+        // takes: copper drawn on the pad.
+        let drawn = match get_child_by_field(node, "drawn") {
+            Some(block) => self.convert_drawn_copper(source, &block, errors),
+            None => Vec::new(),
+        };
+
         Some(PadDef {
             number,
             shape,
@@ -1281,8 +1288,77 @@ impl CypcbParser {
             mask_margin,
             clearance,
             rotation,
+            drawn,
             span: span_of(node),
         })
+    }
+
+    /// The pieces of a pad's drawn copper block.
+    fn convert_drawn_copper(
+        &self,
+        source: &str,
+        block: &Node,
+        errors: &mut Vec<ParseError>,
+    ) -> Vec<DrawnDef> {
+        let point = |node: &Node, errors: &mut Vec<ParseError>| {
+            let x = get_child_by_field(node, "x")
+                .and_then(|n| self.convert_dimension(source, &n, errors))?;
+            let y = get_child_by_field(node, "y")
+                .and_then(|n| self.convert_dimension(source, &n, errors))?;
+            Some((x, y))
+        };
+        let path = |node: &Node, errors: &mut Vec<ParseError>| {
+            let mut cursor = node.walk();
+            let children: Vec<Node> = node
+                .children(&mut cursor)
+                .filter(|child| child.kind() == "drawn_point")
+                .collect();
+            children
+                .iter()
+                .map(|child| point(child, errors))
+                .collect::<Option<Vec<_>>>()
+        };
+        let mut drawn = Vec::new();
+        let mut cursor = block.walk();
+        let pieces: Vec<Node> = block.children(&mut cursor).collect();
+        for piece in pieces {
+            match piece.kind() {
+                "drawn_fill" => {
+                    if let Some(points) = path(&piece, errors) {
+                        drawn.push(DrawnDef::Fill {
+                            points,
+                            span: span_of(&piece),
+                        });
+                    }
+                }
+                "drawn_line" => {
+                    let width = get_child_by_field(&piece, "width")
+                        .and_then(|n| self.convert_dimension(source, &n, errors));
+                    if let (Some(points), Some(width)) = (path(&piece, errors), width) {
+                        drawn.push(DrawnDef::Line {
+                            points,
+                            width,
+                            span: span_of(&piece),
+                        });
+                    }
+                }
+                "drawn_dot" => {
+                    let centre =
+                        get_child_by_field(&piece, "centre").and_then(|n| point(&n, errors));
+                    let radius = get_child_by_field(&piece, "radius")
+                        .and_then(|n| self.convert_dimension(source, &n, errors));
+                    if let (Some(centre), Some(radius)) = (centre, radius) {
+                        drawn.push(DrawnDef::Dot {
+                            centre,
+                            radius,
+                            span: span_of(&piece),
+                        });
+                    }
+                }
+                _ => {}
+            }
+        }
+        drawn
     }
 
     /// Convert a dimension node.

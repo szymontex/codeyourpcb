@@ -106,6 +106,54 @@ fn local_y(y: Nm) -> String {
     mm(Nm(-y.0))
 }
 
+/// The copper drawn on a pad as KiCad's primitives, in the pad's own frame
+/// with y pointing down: a filled `gr_poly`, a `gr_line` for each step of a
+/// line, a filled `gr_circle` for a dot - the forms the reader takes back.
+fn primitives(drawn: &[cypcb_world::footprint::DrawnCopper]) -> String {
+    use cypcb_world::footprint::DrawnCopper;
+    let xy = |at: cypcb_core::Point| format!("{} {}", mm(at.x), local_y(at.y));
+    let mut out = Vec::new();
+    for piece in drawn {
+        match piece {
+            DrawnCopper::Filled(corners) => {
+                let pts: Vec<String> = corners
+                    .iter()
+                    .map(|&at| format!("(xy {})", xy(at)))
+                    .collect();
+                out.push(format!(
+                    "(gr_poly (pts {}) (width 0) (fill yes))",
+                    pts.join(" ")
+                ));
+            }
+            DrawnCopper::Stroke { path, width } => {
+                if let [only] = path.as_slice() {
+                    out.push(format!(
+                        "(gr_circle (center {}) (end {} {}) (width 0) (fill yes))",
+                        xy(*only),
+                        mm(cypcb_core::Nm(only.x.0 + width.0 / 2)),
+                        local_y(only.y)
+                    ));
+                }
+                for step in path.windows(2) {
+                    out.push(format!(
+                        "(gr_line (start {}) (end {}) (width {}))",
+                        xy(step[0]),
+                        xy(step[1]),
+                        mm(*width)
+                    ));
+                }
+            }
+            DrawnCopper::Dot { centre, radius } => out.push(format!(
+                "(gr_circle (center {}) (end {} {}) (width 0) (fill yes))",
+                xy(*centre),
+                mm(cypcb_core::Nm(centre.x.0 + radius.0)),
+                local_y(centre.y)
+            )),
+        }
+    }
+    out.join(" ")
+}
+
 /// KiCad's name for a pad shape.
 ///
 /// A rounded rectangle is written as one, with the corner ratio the footprint
@@ -633,6 +681,14 @@ fn write_footprints(
 
         for pad in &footprint.pads {
             let (shape, corner_ratio) = pad_shape(pad.shape);
+            // A pad with copper drawn on it is KiCad's `custom` pad, the shape
+            // it is named by its anchor. KiCad's anchor is a rectangle or a
+            // circle; any other shape goes out as the rectangle of its size.
+            let (shape, corner_ratio) = if pad.drawn.is_empty() {
+                (shape, corner_ratio)
+            } else {
+                ("custom", None)
+            };
             let kind = if pad.is_smd() { "smd" } else { "thru_hole" };
             let layers = if pad.is_smd() {
                 // The part's own face decides, because the geometry above is
@@ -726,6 +782,18 @@ fn write_footprints(
             // footprint's included, so it is written on the pad.
             if let Some(clearance) = pad.clearance {
                 let _ = write!(out, " (clearance {})", mm(clearance));
+            }
+            if !pad.drawn.is_empty() {
+                let anchor = if pad.shape == PadShape::Circle {
+                    "circle"
+                } else {
+                    "rect"
+                };
+                let _ = write!(
+                    out,
+                    " (options (clearance outline) (anchor {anchor})) (primitives {})",
+                    primitives(&pad.drawn)
+                );
             }
             let _ = writeln!(out, ")");
         }

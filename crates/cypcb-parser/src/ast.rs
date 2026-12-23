@@ -1053,8 +1053,58 @@ pub struct PadDef {
     /// `None` is the ordinary case and means the pad stands square to its
     /// footprint.
     pub rotation: Option<RotationExpr>,
+    /// Copper drawn on the pad beside the shape it is named by, in the pad's
+    /// own frame.
+    ///
+    /// ```cypcb
+    /// footprint JUMPER {
+    ///     pad 1 rect at 0mm, 0mm size 0.3mm x 0.3mm {
+    ///         fill 0mm, -0.2mm to 3mm, -0.2mm to 3mm, 0.2mm to 0mm, 0.2mm
+    ///         line 0mm, 0mm to 0mm, 2mm width 0.2mm
+    ///         dot -1mm, 0mm radius 0.25mm
+    ///     }
+    /// }
+    /// ```
+    ///
+    /// KiCad's `custom` pad: an anchor with copper drawn on it, a solder
+    /// jumper's half moon or a land its maker drew. Empty for nearly every
+    /// pad. Without it `from-kicad` wrote the anchor alone, and the bar of a
+    /// jumper was gone from the design without a word.
+    pub drawn: Vec<DrawnDef>,
     /// Source span.
     pub span: Span,
+}
+
+/// One piece of copper drawn on a pad, in the pad's own frame.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub enum DrawnDef {
+    /// `fill X, Y to X, Y to X, Y ...`: a filled polygon, its corners in
+    /// order round it.
+    Fill {
+        /// The corners.
+        points: Vec<(Dimension, Dimension)>,
+        /// Source span.
+        span: Span,
+    },
+    /// `line X, Y to X, Y ... width W`: a line of copper `W` wide, round at
+    /// its ends and corners, the way a pen draws it.
+    Line {
+        /// The path.
+        points: Vec<(Dimension, Dimension)>,
+        /// The width.
+        width: Dimension,
+        /// Source span.
+        span: Span,
+    },
+    /// `dot X, Y radius R`: a filled disc.
+    Dot {
+        /// The centre.
+        centre: (Dimension, Dimension),
+        /// The radius.
+        radius: Dimension,
+        /// Source span.
+        span: Span,
+    },
 }
 
 /// A custom footprint definition.

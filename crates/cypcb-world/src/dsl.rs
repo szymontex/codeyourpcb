@@ -61,6 +61,42 @@ fn format_mm(mm: f64) -> String {
 }
 
 /// A number as the language would read it back: `10`, `0.5`, `1.27`.
+/// A point as the language writes one: `Xmm, Ymm`.
+fn point_as_written(at: cypcb_core::Point) -> String {
+    format!(
+        "{}mm, {}mm",
+        format_mm(at.x.0 as f64 / 1e6),
+        format_mm(at.y.0 as f64 / 1e6)
+    )
+}
+
+/// A piece of copper drawn on a pad, as the language writes it.
+fn drawn_as_written(piece: &crate::footprint::DrawnCopper) -> String {
+    let path = |points: &[cypcb_core::Point]| {
+        points
+            .iter()
+            .map(|&at| point_as_written(at))
+            .collect::<Vec<_>>()
+            .join(" to ")
+    };
+    match piece {
+        crate::footprint::DrawnCopper::Filled(corners) => format!("fill {}", path(corners)),
+        crate::footprint::DrawnCopper::Stroke {
+            path: points,
+            width,
+        } => format!(
+            "line {} width {}mm",
+            path(points),
+            format_mm(width.0 as f64 / 1e6)
+        ),
+        crate::footprint::DrawnCopper::Dot { centre, radius } => format!(
+            "dot {} radius {}mm",
+            point_as_written(*centre),
+            format_mm(radius.0 as f64 / 1e6)
+        ),
+    }
+}
+
 fn format_number(value: f64) -> String {
     if value.fract() == 0.0 && value.abs() < 1e15 {
         format!("{value:.0}")
@@ -1618,6 +1654,16 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             // checked against its nets instead.
             if let Some(clearance) = pad.clearance {
                 let _ = write!(out, " clearance {}mm", format_mm(clearance.0 as f64 / 1e6));
+            }
+            // The copper drawn on the pad beside its shape: KiCad's custom
+            // pad. Dropped here, a solder jumper's bar was gone from a board
+            // read from KiCad and saved, without a word.
+            if !pad.drawn.is_empty() {
+                let _ = writeln!(out, " {{");
+                for piece in &pad.drawn {
+                    let _ = writeln!(out, "        {}", drawn_as_written(piece));
+                }
+                let _ = write!(out, "    }}");
             }
             let _ = writeln!(out);
         }
