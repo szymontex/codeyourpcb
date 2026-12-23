@@ -33,7 +33,7 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use hashbrown::HashMap;
-use rstar::AABB;
+use rstar::{Envelope, AABB};
 
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
@@ -149,6 +149,9 @@ struct Feature {
     bounds: AABB<[i64; 2]>,
     /// The copper itself, for a pad, a via or a pour.
     copper: Copper,
+    /// For a pad, the pieces of the copper drawn on it beside `copper`;
+    /// empty for nearly every pad and for everything else.
+    drawn: Vec<Copper>,
     /// For a pour, the ground it gives up to pours of a higher priority.
     given_up: Option<cypcb_world::copper::GivenUp>,
 }
@@ -271,23 +274,29 @@ fn pieces_joined_by(
             } else {
                 pad_box.layer_mask
             };
+            let pieces: Vec<Copper> = pad_box.all_copper().copied().collect();
             let in_a_sheet = sheets.get(&net.id()).is_some_and(|of_net| {
                 of_net.iter().any(|sheet| {
-                    sheet.layer_mask & layer_mask != 0 && sheet.touches_copper(&pad_box.copper)
+                    sheet.layer_mask & layer_mask != 0
+                        && pieces.iter().any(|copper| sheet.touches_copper(copper))
                 })
             });
+            let mut bounds = pad_box.copper.bounds();
+            for copper in &pad_box.drawn {
+                bounds.merge(&copper.bounds());
+            }
             by_net.entry(net.id()).or_default().push(Feature {
                 shape: Shape::Pad(PiecePin {
                     label: format!("{}.{}", refdes.as_str(), pad.number),
                     entity: *entity,
                     pin: pad.number.clone(),
                     at,
-                    reached: in_a_sheet
-                        || pad_is_reached(&traces, &vias, pours, net, pad, &pad_box.copper),
+                    reached: in_a_sheet || pad_is_reached(&traces, &vias, pours, net, pad, &pieces),
                 }),
                 layer_mask,
-                bounds: pad_box.copper.bounds(),
+                bounds,
                 copper: pad_box.copper,
+                drawn: pad_box.drawn.clone(),
                 given_up: None,
             });
         }
@@ -328,6 +337,7 @@ fn pieces_joined_by(
                 bounds,
                 copper: Copper::boxed(bounds),
                 given_up: None,
+                drawn: Vec::new(),
             });
         }
     }
@@ -346,6 +356,7 @@ fn pieces_joined_by(
             bounds: copper.bounds(),
             copper,
             given_up: None,
+            drawn: Vec::new(),
         });
     }
 
@@ -366,6 +377,7 @@ fn pieces_joined_by(
             bounds,
             copper: Copper::boxed(bounds),
             given_up: None,
+            drawn: Vec::new(),
         });
     }
 
@@ -389,6 +401,7 @@ fn pieces_joined_by(
             bounds,
             copper: Copper::boxed(bounds),
             given_up: Some(pour.given_up.clone()),
+            drawn: Vec::new(),
         });
     }
 
@@ -401,6 +414,7 @@ fn pieces_joined_by(
             bounds: sheet.bounds,
             copper: Copper::boxed(sheet.bounds),
             given_up: None,
+            drawn: Vec::new(),
             shape: Shape::Sheet(sheet),
         }));
     }
@@ -566,7 +580,8 @@ fn holds(pour: &Feature, other: &Feature) -> bool {
 }
 
 /// Whether two features of one net are joined: `ClearanceRule` would measure
-/// no gap between them.
+/// no gap between them. A pad with copper drawn on it is joined by any of its
+/// pieces.
 fn touches(one: &Feature, other: &Feature) -> bool {
     if one.layer_mask & other.layer_mask == 0 || aabb_distance(&one.bounds, &other.bounds) > 0 {
         return false;
@@ -574,6 +589,22 @@ fn touches(one: &Feature, other: &Feature) -> bool {
     if !holds(one, other) || !holds(other, one) {
         return false;
     }
+    if one.drawn.is_empty() && other.drawn.is_empty() {
+        return touches_by(one, &one.copper, other, &other.copper);
+    }
+    let pieces = |feature: &Feature| -> Vec<Copper> {
+        std::iter::once(feature.copper)
+            .chain(feature.drawn.iter().copied())
+            .collect()
+    };
+    let (ones, others) = (pieces(one), pieces(other));
+    ones.iter()
+        .any(|a| others.iter().any(|b| touches_by(one, a, other, b)))
+}
+
+/// `touches` with each side's copper given: the pad's shape or one piece of
+/// what is drawn on it.
+fn touches_by(one: &Feature, one_copper: &Copper, other: &Feature, other_copper: &Copper) -> bool {
     let ends = |segment: &PieceSegment| {
         (
             [segment.start.x.0, segment.start.y.0],
@@ -593,14 +624,14 @@ fn touches(one: &Feature, other: &Feature) -> bool {
         (Shape::Teardrop(_, polygon), Shape::Sheet(sheet)) => {
             sheet.touches_polygon(polygon, one.bounds)
         }
-        (Shape::Sheet(sheet), _) => sheet.touches_copper(&other.copper),
-        (_, Shape::Sheet(sheet)) => sheet.touches_copper(&one.copper),
+        (Shape::Sheet(sheet), _) => sheet.touches_copper(other_copper),
+        (_, Shape::Sheet(sheet)) => sheet.touches_copper(one_copper),
         // Two pads of one net whose copper touches are one land, as KiCad's
         // connectivity joins them (`CN_VISITOR`, `connectivity_algo.cpp`,
         // read 2026-09-27). Touching is a gap of zero, the gap at which
         // `ClearanceRule` reports two nets shorted and the paste rule takes
         // two openings of one net for one hole.
-        (Shape::Pad(_), Shape::Pad(_)) => copper_distance(&one.copper, &other.copper) == 0,
+        (Shape::Pad(_), Shape::Pad(_)) => copper_distance(one_copper, other_copper) == 0,
         (Shape::Segment(first), Shape::Segment(second)) => {
             let ((a1, a2), (b1, b2)) = (ends(first), ends(second));
             segment_distance(a1, a2, b1, b2) <= first.half_width + second.half_width
@@ -615,20 +646,20 @@ fn touches(one: &Feature, other: &Feature) -> bool {
             polygon.to_segment(a, b).1 <= segment.half_width
         }
         (Shape::Teardrop(_, polygon) | Shape::PourRing(polygon), _) => {
-            polygon.to_copper(&other.copper).1 == 0
+            polygon.to_copper(other_copper).1 == 0
         }
         (_, Shape::Teardrop(_, polygon) | Shape::PourRing(polygon)) => {
-            polygon.to_copper(&one.copper).1 == 0
+            polygon.to_copper(one_copper).1 == 0
         }
         (Shape::Segment(segment), _) => {
             let (a, b) = ends(segment);
-            segment_touches(a, b, segment.half_width, &other.copper)
+            segment_touches(a, b, segment.half_width, other_copper)
         }
         (_, Shape::Segment(segment)) => {
             let (a, b) = ends(segment);
-            segment_touches(a, b, segment.half_width, &one.copper)
+            segment_touches(a, b, segment.half_width, one_copper)
         }
-        _ => copper_distance(&one.copper, &other.copper) == 0,
+        _ => copper_distance(one_copper, other_copper) == 0,
     }
 }
 

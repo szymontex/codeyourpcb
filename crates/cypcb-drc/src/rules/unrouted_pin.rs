@@ -16,11 +16,12 @@ use cypcb_world::copper::pad_is_round;
 use cypcb_world::footprint::{FootprintLibrary, PadDef};
 use cypcb_world::in_build_order;
 use cypcb_world::BoardWorld;
+use rstar::Envelope;
 
 use crate::presets::DesignRules;
 use crate::violation::DrcViolation;
 
-use super::clearance::{copper_distance, pad_copper, segment_to_copper_distance, Copper, Polygon};
+use super::clearance::{copper_distance, pad_pieces, segment_to_copper_distance, Copper, Polygon};
 use super::{layer_bit, rotate_point, DrcRule};
 
 /// Rule for pins a net names and no copper reaches.
@@ -100,7 +101,7 @@ impl DrcRule for UnroutedPinRule {
                 }
 
                 let centre = pad_centre(pad, position, rotation);
-                let copper = pad_copper(pad, position.0, rotation.to_degrees());
+                let copper = pad_pieces(pad, position.0, rotation.to_degrees());
                 if reached.contains(&(*entity, pad.number.clone(), centre.x.0, centre.y.0))
                     || pad_is_reached(&traces, &vias, &[], net, pad, &copper)
                 {
@@ -141,7 +142,8 @@ pub struct NetPad {
     pub round: bool,
     /// How the pad itself says a pour joins it.
     pub stated: Option<PourJoins>,
-    copper: Copper,
+    /// Its shape, then the pieces of the copper drawn on it.
+    copper: Vec<Copper>,
 }
 
 impl NetPad {
@@ -154,12 +156,21 @@ impl NetPad {
     /// How far the centre line from `from` to `to` is from the pad's copper,
     /// zero when it reaches into it.
     pub fn distance_to(&self, from: Point, to: Point) -> i64 {
-        segment_to_copper_distance([from.x.0, from.y.0], [to.x.0, to.y.0], &self.copper).1
+        self.copper
+            .iter()
+            .map(|copper| {
+                segment_to_copper_distance([from.x.0, from.y.0], [to.x.0, to.y.0], copper).1
+            })
+            .min()
+            .unwrap_or(i64::MAX)
     }
 
     /// The box the pad's copper fits in, by its two corners.
     pub fn bounds(&self) -> (Point, Point) {
-        let bounds = self.copper.bounds();
+        let mut bounds = self.copper[0].bounds();
+        for copper in &self.copper[1..] {
+            bounds.merge(&copper.bounds());
+        }
         let corner = |p: [i64; 2]| Point::new(Nm(p[0]), Nm(p[1]));
         (corner(bounds.lower()), corner(bounds.upper()))
     }
@@ -210,7 +221,7 @@ fn pads_where(
                 turn: Rotation(rotation.0 + pad.rotation.0),
                 round: pad_is_round(pad),
                 stated: joined.and_then(|by| by.0.get(index).copied().flatten()),
-                copper: pad_copper(pad, position.0, rotation.to_degrees()),
+                copper: pad_pieces(pad, position.0, rotation.to_degrees()),
             });
         }
     }
@@ -273,7 +284,7 @@ pub(crate) fn pad_is_reached(
     pours: &[Pour],
     net: NetId,
     pad: &PadDef,
-    copper: &Copper,
+    pieces: &[Copper],
 ) -> bool {
     // A pad whose layer list names no copper this rule understands is treated
     // as being on every layer rather than on none: reporting a pin because its
@@ -281,7 +292,9 @@ pub(crate) fn pad_is_reached(
     // reporting the reader, not the board.
     let mask: u32 = pad.copper_mask();
     let mask = if mask == 0 { u32::MAX } else { mask };
-    copper_reaches(traces, vias, pours, net, copper, mask)
+    pieces
+        .iter()
+        .any(|copper| copper_reaches(traces, vias, pours, net, copper, mask))
 }
 
 /// Whether any copper of `net` touches this pad, on a layer the pad is on.
