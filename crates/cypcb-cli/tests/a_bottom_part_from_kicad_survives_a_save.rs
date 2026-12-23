@@ -83,3 +83,18 @@ fn the_saved_design_exports_the_files_the_board_does() {
         );
     }
 }
+
+#[test]
+fn the_upright_footprint_is_written_under_a_name_a_designer_would_write() {
+    // The writer files the upright copy under a key of its own; the design
+    // names it as the board did, or beside it when a part on the top wears
+    // the stored one.
+    let dir = cypcb_fixtures::scratch_dir("cypcb-bottom-from-kicad-names");
+    std::fs::write(dir.join("jp.kicad_pcb"), BOARD).expect("the fixture is writable");
+    run(&dir, &["from-kicad", "jp.kicad_pcb", "-o", "jp.cypcb"]);
+    let design = std::fs::read_to_string(dir.join("jp.cypcb")).expect("the design was written");
+    for line in ["footprint HDR {", "footprint HDR_2 {", "footprint PART {"] {
+        assert!(design.contains(line), "{line} is missing from:\n{design}");
+    }
+    assert!(!design.contains("as-placed"), "{design}");
+}
