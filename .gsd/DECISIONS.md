@@ -281,8 +281,8 @@ for months.
   Since 2026-12-19 the checker keeps that box only to find a pad: a pad turned
   off the axes is measured by its four corners (`Copper::turned`,
   `crates/cypcb-drc/src/rules/clearance.rs`).
-- **D-DRC-005, 12 rules with 2 stubs: superseded.** **41 rules are registered
-  as of 2026-09-26** and none is a stub -
+- **D-DRC-005, 12 rules with 2 stubs: superseded.** **42 rules are registered
+  as of 2026-12-23** and none is a stub -
   `grep -c "Box::new(rules::" crates/cypcb-drc/src/lib.rs`. This section said
   fifteen when it was written on 2026-08-06 and nobody re-read it, so the
   number is held by

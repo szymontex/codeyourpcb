@@ -142,6 +142,9 @@ pub fn run_drc(world: &mut BoardWorld, rules: &DesignRules) -> DrcResult {
     // Create all rule checkers
     let checkers: Vec<Box<dyn DrcRule>> = vec![
         Box::new(rules::ClearanceRule),
+        // Words etched into copper belong to no net, and a track through one
+        // joins them; the pour keeps clear of them, and so must the rest.
+        Box::new(rules::WordsInCopperRule),
         Box::new(rules::MinDrillSizeRule),
         Box::new(rules::MinTraceWidthRule),
         Box::new(rules::UnconnectedPinRule),
@@ -361,6 +364,19 @@ fn enrich_violation_messages(violations: &mut [DrcViolation], world: &mut BoardW
         })
         .collect();
 
+    // A word etched into copper, named by what it says.
+    let word_label_map: HashMap<u32, String> = {
+        let ecs = world.ecs_mut();
+        in_build_order::<(
+            bevy_ecs::entity::Entity,
+            &cypcb_world::components::BoardText,
+        )>(ecs)
+        .into_iter()
+        .filter(|(_, text)| text.copper.is_some())
+        .map(|(e, text)| (e.index(), format!("word '{}'", text.content)))
+        .collect()
+    };
+
     // Helper: get human label for an entity
     let label = |idx: u32| -> String {
         if let Some(r) = refdes_map.get(&idx) {
@@ -379,6 +395,9 @@ fn enrich_violation_messages(violations: &mut [DrcViolation], world: &mut BoardW
             return l.clone();
         }
         if let Some(l) = pour_label_map.get(&idx) {
+            return l.clone();
+        }
+        if let Some(l) = word_label_map.get(&idx) {
             return l.clone();
         }
         // Nothing in the world names this entity. Rather than invent a label,

@@ -485,7 +485,7 @@ where 45 belonged.
 In this repo: the angle is enforced everywhere, and the teardrop on a board
 that asks for them. `PadEntryRule`
 is in the registry
-(`crates/cypcb-drc/src/lib.rs:179`) and reports through `entry_angle`
+(`crates/cypcb-drc/src/lib.rs:182`) and reports through `entry_angle`
 (`crates/cypcb-drc/src/rules/pad_entry.rs:212`) and `entry_angle_placed`
 (`:257`), the second of which is the change of frame and nothing else: it
 carries the trace's two points into a placed and rotated pad's own frame rather
@@ -1360,10 +1360,10 @@ this page is a counter-example to that sentence on the same page.
 
 | rule | what enforces it |
 |---|---|
-| R-01 width against current | `TraceCurrentRule` (`crates/cypcb-drc/src/lib.rs:158`), silent on a net that declares no `current` |
-| R-03 acute angles | `AcuteAngleRule` (`crates/cypcb-drc/src/lib.rs:216`), reporting `ViolationKind::AcidTrap` |
+| R-01 width against current | `TraceCurrentRule` (`crates/cypcb-drc/src/lib.rs:161`), silent on a net that declares no `current` |
+| R-03 acute angles | `AcuteAngleRule` (`crates/cypcb-drc/src/lib.rs:219`), reporting `ViolationKind::AcidTrap` |
 | R-07 annular ring and hole spacing | six rules - `AnnularRingRule`, `HoleToHoleRule`, `ViaDiameterRule`, `ViaDrillRule`, `PadLandRule`, `DrillAspectRatioRule` |
-| R-08 trace entry into a land | `PadEntryRule` (`crates/cypcb-drc/src/lib.rs:179`), reporting `ViolationKind::PadEntry`: the angle everywhere, and on a board that declares `teardrops` whether the teardrop copper in the board is the copper its tracks give (`teardrop_findings`) |
+| R-08 trace entry into a land | `PadEntryRule` (`crates/cypcb-drc/src/lib.rs:182`), reporting `ViolationKind::PadEntry`: the angle everywhere, and on a board that declares `teardrops` whether the teardrop copper in the board is the copper its tracks give (`teardrop_findings`) |
 | R-19 the flat clearance minimum | `ClearanceRule`, first in the registry, firing more than the rest together |
 
 **Bucket 2 - checkable today, nobody wrote the check. Ten.** Checkable is

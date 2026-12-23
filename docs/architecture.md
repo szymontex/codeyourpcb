@@ -198,8 +198,8 @@ The world uses Bevy ECS for performance and flexibility:
 
 **Purpose**: Design Rule Checking engine
 
-**Key Checks**: seventeen rules are registered. The list moves, so it ships as
-the command that answers it rather than as a copy that goes stale:
+**Key Checks**: the list of registered rules moves, so it ships as the command
+that answers it rather than as a copy that goes stale:
 
 ```bash
 grep -c 'Box::new(rules::' crates/cypcb-drc/src/lib.rs   # how many run
