@@ -214,14 +214,23 @@ fn a_part_on_the_bottom_keeps_the_figures_of_its_pads() {
     let dir = cypcb_fixtures::scratch_dir("cypcb-own-clearance-bottom");
     let kicad = dir.join("board.kicad_pcb");
     let source = board("(clearance 0.5)", "", NEAR)
-        .replace(r#"(footprint "PAIR" (layer "F.Cu")"#, r#"(footprint "PAIR" (layer "B.Cu")"#)
+        .replace(
+            r#"(footprint "PAIR" (layer "F.Cu")"#,
+            r#"(footprint "PAIR" (layer "B.Cu")"#,
+        )
         .replace(r#"(layers "F.Cu")"#, r#"(layers "B.Cu")"#)
-        .replace("(start 5 10.8) (end 10 10.8) (width 0.2) (layer \"F.Cu\")", "(start 5 10.8) (end 15 10.8) (width 0.2) (layer \"B.Cu\")");
+        .replace(
+            "(start 5 10.8) (end 10 10.8) (width 0.2) (layer \"F.Cu\")",
+            "(start 5 10.8) (end 15 10.8) (width 0.2) (layer \"B.Cu\")",
+        );
     assert_eq!(source.matches("B.Cu").count(), 5, "{source}");
     std::fs::write(&kicad, source).expect("the fixture is writable");
     let design = dir.join("board.cypcb");
     let saved = convert("from-kicad", &kicad, &design);
-    assert!(saved.contains("bottom"), "the part is saved on the bottom:\n{saved}");
+    assert!(
+        saved.contains("bottom"),
+        "the part is saved on the bottom:\n{saved}"
+    );
 
     let said = check_path(&design);
     // One row is listed per contact, so the two pads come as one row and the

@@ -124,7 +124,11 @@ fn each_primitive_is_read_as_the_copper_it_draws() {
     // A polygon that states no fill is filled.
     assert_eq!(
         drawn("(gr_poly (pts (xy 0 0) (xy 1 0) (xy 1 1)) (width 0))"),
-        vec![DrawnCopper::Filled(vec![mm(0.0, 0.0), mm(1.0, 0.0), mm(1.0, -1.0)])]
+        vec![DrawnCopper::Filled(vec![
+            mm(0.0, 0.0),
+            mm(1.0, 0.0),
+            mm(1.0, -1.0)
+        ])]
     );
     // A rectangle is filled only when it says so, and drawn round by its line.
     assert_eq!(

@@ -150,5 +150,8 @@ fn drawn_copper_near_the_drawn_copper_of_another_part_is_too_near_it() {
     let said = check("two-bars", &board("0", other));
     let rows = rows_at_u1(&said);
     assert_eq!(rows.len(), 1, "{said}");
-    assert!(rows[0].contains("U2") && rows[0].contains("0.10mm actual"), "{said}");
+    assert!(
+        rows[0].contains("U2") && rows[0].contains("0.10mm actual"),
+        "{said}"
+    );
 }
