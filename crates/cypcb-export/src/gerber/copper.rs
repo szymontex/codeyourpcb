@@ -6,7 +6,7 @@
 use crate::apertures::{aperture_for_pad, ApertureManager, ApertureShape};
 use crate::coords::{nm_to_gerber, CoordinateFormat};
 use crate::gerber::header::{write_header, CopperSide, GerberFileFunction};
-use cypcb_core::Point;
+use cypcb_core::{Nm, Point};
 use cypcb_world::components::trace::{Trace, Via};
 use cypcb_world::components::{place_pad, FootprintRef, Position, Rotation};
 use cypcb_world::footprint::FootprintLibrary;
@@ -208,6 +208,10 @@ fn export_pads(
             let x = nm_to_gerber(abs_pos.x.0, format);
             let y = nm_to_gerber(abs_pos.y.0, format);
             output.push_str(&format!("X{}Y{}D03*\n", x, y));
+
+            // The copper drawn on a custom pad, beside its anchor.
+            let drawn = pad.placed_drawn(position.0, rotation.to_degrees());
+            crate::gerber::drawn::emit_drawn(&drawn, Nm(0), apertures, output, format);
         }
     }
 

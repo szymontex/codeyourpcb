@@ -997,26 +997,10 @@ pub(crate) fn drawn_copper(
     position: Point,
     degrees: f64,
 ) -> Vec<Copper> {
-    use cypcb_world::components::{place_pad, Rotation};
-
-    if pad.drawn.is_empty() {
-        return Vec::new();
-    }
-    let rotation = Rotation::from_degrees(degrees);
-    let centre = place_pad(position, pad.position, rotation);
-    let turn = Rotation(rotation.0 + pad.rotation.0);
-    pad.drawn
-        .iter()
-        .flat_map(|drawn| drawn.convex_pieces())
+    pad.placed_drawn(position, degrees)
+        .into_iter()
         .filter_map(|piece| {
-            let placed: Vec<[i64; 2]> = piece
-                .core
-                .iter()
-                .map(|&p| {
-                    let at = place_pad(centre, p, turn);
-                    [at.x.0, at.y.0]
-                })
-                .collect();
+            let placed: Vec<[i64; 2]> = piece.core.iter().map(|at| [at.x.0, at.y.0]).collect();
             let lo = [
                 placed.iter().map(|p| p[0]).min()?,
                 placed.iter().map(|p| p[1]).min()?,

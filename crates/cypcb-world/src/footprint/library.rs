@@ -183,6 +183,32 @@ pub struct PadOutline {
 }
 
 impl PadDef {
+    /// The convex pieces of the copper drawn on the pad, placed for a part at
+    /// `position` turned `degrees`: each point the way the corners of the
+    /// pad's own shape are placed, by the part's turn and then the pad's.
+    /// Empty for nearly every pad. The checker, the index and the router all
+    /// place drawn copper through here.
+    pub fn placed_drawn(&self, position: Point, degrees: f64) -> Vec<super::ConvexPiece> {
+        if self.drawn.is_empty() {
+            return Vec::new();
+        }
+        let rotation = Rotation::from_degrees(degrees);
+        let centre = place_pad(position, self.position, rotation);
+        let turn = Rotation(rotation.0 + self.rotation.0);
+        self.drawn
+            .iter()
+            .flat_map(super::DrawnCopper::convex_pieces)
+            .map(|piece| super::ConvexPiece {
+                core: piece
+                    .core
+                    .iter()
+                    .map(|&corner| place_pad(centre, corner, turn))
+                    .collect(),
+                radius: piece.radius,
+            })
+            .collect()
+    }
+
     /// Check if this is an SMD pad (no drill hole).
     #[inline]
     pub fn is_smd(&self) -> bool {
@@ -379,12 +405,10 @@ impl Footprint {
     /// pair.
     pub fn indexed_box(&self) -> Rect {
         self.pads.iter().fold(self.courtyard, |acc, pad| {
-            pad.drawn
-                .iter()
-                .flat_map(super::DrawnCopper::convex_pieces)
+            pad.placed_drawn(Point::ORIGIN, 0.0)
+                .into_iter()
                 .fold(acc, |acc, piece| {
-                    piece.core.iter().fold(acc, |acc, &corner| {
-                        let at = place_pad(pad.position, corner, pad.rotation);
+                    piece.core.iter().fold(acc, |acc, &at| {
                         acc.union(&Rect::from_center_half_size(at, piece.radius, piece.radius))
                     })
                 })

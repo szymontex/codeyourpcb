@@ -8,11 +8,13 @@
 //!
 //! - [`header`] - X2 header generation with file attributes
 //! - [`copper`] - Copper layer export (pads, traces, vias)
+//! - `drawn` - the copper drawn on a custom pad, for the copper, mask and paste
 //! - [`mask`] - Soldermask and solderpaste layer export
 //! - [`outline`] - Board outline/profile export
 //! - [`silk`] - Silkscreen layer export
 
 pub mod copper;
+mod drawn;
 pub mod header;
 pub mod mask;
 pub mod outline;
