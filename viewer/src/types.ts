@@ -221,6 +221,22 @@ export interface PadInfo {
    * copper, which is nearly every hole.
    */
   hole_offset_nm?: [number, number] | null;
+  /**
+   * The copper drawn on the pad beside its anchor, as convex pieces in the
+   * footprint's frame (y up), the pad's own turn already taken up - absent
+   * when the pad has none, which is nearly every pad.
+   */
+  drawn?: DrawnPieceInfo[];
+}
+
+/**
+ * A convex piece of copper drawn on a pad: its core - one point, the two ends
+ * of a line, or the corners of a polygon - grown by `radius_nm`.
+ */
+export interface DrawnPieceInfo {
+  /** `[x, y]` in nanometres in the footprint's frame, y up. */
+  core: [number, number][];
+  radius_nm: number;
 }
 
 export interface NetInfo {

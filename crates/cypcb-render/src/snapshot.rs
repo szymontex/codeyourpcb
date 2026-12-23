@@ -480,6 +480,27 @@ pub struct PadInfo {
     /// of the land shows a hole the board does not have.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub hole_offset_nm: Option<(i64, i64)>,
+    /// The copper drawn on the pad beside its anchor, as the convex pieces the
+    /// files are written from, in the footprint's frame with y up: the pad's
+    /// own turn already taken up, as the sides above are.
+    ///
+    /// Absent when the pad has none, which is nearly every pad - and absent
+    /// from the JSON entirely, so a snapshot written before a pad could carry
+    /// drawn copper still reads. The gerbers carry this copper and the pour
+    /// keeps its distance from it; a view showing the anchor alone shows a
+    /// pad smaller than the one the board gets.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub drawn: Vec<DrawnPieceInfo>,
+}
+
+/// A convex piece of copper drawn on a pad: its core - one point, the two
+/// ends of a line, or the corners of a polygon - grown by `radius_nm`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct DrawnPieceInfo {
+    /// The core, `[x, y]` in nanometers in the footprint's frame, y up.
+    pub core: Vec<[i64; 2]>,
+    /// How far the copper reaches past its core, in nanometers.
+    pub radius_nm: i64,
 }
 
 impl PadInfo {
@@ -718,6 +739,7 @@ mod tests {
                         drill_nm: None,
                         slot_nm: None,
                         hole_offset_nm: None,
+                        drawn: Vec::new(),
                     },
                     PadInfo {
                         number: "2".to_string(),
@@ -730,6 +752,7 @@ mod tests {
                         drill_nm: None,
                         slot_nm: None,
                         hole_offset_nm: None,
+                        drawn: Vec::new(),
                     },
                 ],
                 body_width_nm: 1_000_000,
