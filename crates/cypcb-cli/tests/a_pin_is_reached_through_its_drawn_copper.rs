@@ -128,3 +128,21 @@ fn a_track_left_on_the_drawn_copper_reaches_the_pin_and_not_the_other() {
         "{said}"
     );
 }
+
+#[test]
+fn a_pour_left_on_the_drawn_copper_reaches_the_pin() {
+    // A pour on `A` over the bar's far end, and the track from `U2` stopped at
+    // 17, short of it: the pour reaches `U1.1` and nothing joins it to `U2`.
+    let pour = r#"  (zone (net 1) (net_name "A") (layer "F.Cu") (hatch edge 0.5)
+    (connect_pads yes (clearance 0.2)) (min_thickness 0.2)
+    (fill yes (thermal_gap 0.5) (thermal_bridge_width 0.5))
+    (polygon (pts (xy 12 9) (xy 15 9) (xy 15 11) (xy 12 11))))"#;
+    let said = check("pour-left", &board("17", pour));
+    assert!(!cut_off(&said).is_empty(), "{said}");
+    assert!(
+        !said
+            .lines()
+            .any(|line| line.contains("U1.1 is on a net that no copper reaches")),
+        "{said}"
+    );
+}

@@ -1,4 +1,5 @@
-//! The pad the smoother keeps a segment on is all of the pad's copper.
+//! The pad the smoother keeps a segment on is all of the pad's copper, and so
+//! is the pad the pieces of a net, which the router routes between, hold.
 //!
 //! `cargo test -p cypcb-autoroute --test the_smoother_sees_a_pad_s_drawn_copper`
 //!
@@ -8,8 +9,9 @@
 //! the bar is not.
 
 use cypcb_core::{Nm, Point};
-use cypcb_drc::rules::net_pads;
+use cypcb_drc::rules::{copper_pieces, net_pads};
 use cypcb_kicad::parse_kicad_pcb_str;
+use cypcb_world::components::trace::TraceSource;
 
 /// `U1` at 10,10, a 0.3mm anchor on `A` with a bar drawn 3mm to the right,
 /// 0.4mm high.
@@ -48,4 +50,31 @@ fn a_segment_on_the_drawn_bar_touches_the_pad() {
         high.x.0 - low.x.0 >= Nm::from_mm(3.15).0,
         "{low:?} {high:?}"
     );
+}
+
+#[test]
+fn a_track_left_on_the_drawn_bar_reaches_the_pin() {
+    // A track on `A` from the bar to 16,10, joined to nothing else: the piece
+    // holds the pin, and the pin is reached.
+    let source = BOARD.replace(
+        "  (gr_rect",
+        "  (segment (start 12.5 10) (end 16 10) (width 0.2) (layer \"F.Cu\") (net 1))\n  (gr_rect",
+    );
+    let parsed = parse_kicad_pcb_str(&source).expect("the board reads");
+    let (mut world, library) = (parsed.world, parsed.library);
+    world.set_footprints(library.clone());
+    let routes = parsed.reference_routes.as_ref().expect("the track is read");
+    cypcb_router::apply_routes_as(&mut world, routes, TraceSource::Manual);
+    world.rebuild_spatial_index_from_library(&library);
+    let pins: Vec<(String, bool, usize)> = copper_pieces(&mut world)
+        .iter()
+        .flat_map(|net| &net.pieces)
+        .flat_map(|piece| {
+            piece
+                .pins
+                .iter()
+                .map(|pin| (pin.label.clone(), pin.reached, piece.segments.len()))
+        })
+        .collect();
+    assert_eq!(pins, vec![("U1.1".to_string(), true, 1)]);
 }
