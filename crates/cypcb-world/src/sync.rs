@@ -2372,6 +2372,10 @@ fn convert_footprint_def(fp_def: &FootprintDef, copper_layers: u8) -> Footprint 
                         if copper_layers > 1 {
                             layers.push(Layer::BottomCopper);
                         }
+                        // Open on both faces, where the joint is soldered
+                        // and where the lead comes through.
+                        layers.push(Layer::TopMask);
+                        layers.push(Layer::BottomMask);
                         layers
                     } else {
                         // SMD pads on top copper with paste and mask

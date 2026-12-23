@@ -48,7 +48,7 @@ fn mask_of(margin: Option<Nm>) -> String {
                 size: (Nm::from_mm(1.0), Nm::from_mm(1.0)),
                 drill: None,
                 slot: None,
-                layers: vec![Layer::TopCopper],
+                layers: vec![Layer::TopCopper, Layer::TopMask],
                 mask_margin: margin,
                 clearance: None,
                 drawn: Vec::new(),
