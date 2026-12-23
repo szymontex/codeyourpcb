@@ -1463,6 +1463,7 @@ impl CypcbParser {
         let mut at = None;
         let mut layer = None;
         let mut height = None;
+        let mut copper = None;
 
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -1491,6 +1492,10 @@ impl CypcbParser {
                     height = get_child_by_field(&property, "value")
                         .and_then(|n| self.convert_dimension(source, &n, errors));
                 }
+                "text_copper" => {
+                    copper = get_child_by_field(&property, "width")
+                        .and_then(|n| self.convert_dimension(source, &n, errors));
+                }
                 _ => {}
             }
         }
@@ -1500,6 +1505,7 @@ impl CypcbParser {
             at: at?,
             layer,
             height,
+            copper,
             span: span_of(node),
         })
     }

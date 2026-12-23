@@ -159,6 +159,10 @@ pub struct KicadPcbMetadata {
     /// one. This is also the channel a KiCad release that adds a layer kind
     /// will arrive through.
     pub stackup_refusals: Vec<String>,
+    /// Words KiCad etches into copper that this model cannot draw where KiCad
+    /// does, counted by why. Same rule as `zone_refusals`: copper the file
+    /// has and the export lacks is said, not dropped.
+    pub text_refusals: Vec<String>,
     /// Pads whose shape this importer has no word for, read as rectangles.
     ///
     /// The board reader approximates rather than refuses, because one pad of
@@ -550,6 +554,35 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         }
     }
 
+    // 5b. Words on a copper layer. KiCad etches them like a track; a text this
+    // model cannot draw as KiCad does is named rather than drawn elsewhere.
+    let mut unread_texts: std::collections::BTreeMap<&'static str, usize> =
+        std::collections::BTreeMap::new();
+    for elem in elements {
+        if list_name(elem).as_deref() != Some("gr_text") {
+            continue;
+        }
+        match copper_text(elem, board_origin) {
+            Some(Ok(text)) => {
+                world.spawn_entity((text,));
+            }
+            Some(Err(why)) => *unread_texts.entry(why).or_insert(0) += 1,
+            None => {}
+        }
+    }
+    let mut text_refusals: Vec<String> = Vec::new();
+    if !unread_texts.is_empty() {
+        let total: usize = unread_texts.values().sum();
+        let reasons: Vec<String> = unread_texts
+            .iter()
+            .map(|(why, count)| format!("{count} {why}"))
+            .collect();
+        text_refusals.push(format!(
+            "{total} text(s) on copper not read: {}",
+            reasons.join(", ")
+        ));
+    }
+
     // 6. Extract trace segments
     // Copper on a layer this importer has no word for, named rather than moved.
     let mut track_refusals: Vec<String> = Vec::new();
@@ -784,6 +817,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         zone_refusals,
         track_refusals,
         stackup_refusals,
+        text_refusals,
         version,
         component_count,
         net_count,
@@ -3220,6 +3254,142 @@ pub(crate) fn list_name(sexp: &Sexp) -> Option<String> {
 /// Extract a string from a Sexp.
 pub(crate) fn get_string(sexp: &Sexp) -> Option<String> {
     sexp.string().ok().cloned()
+}
+
+/// A `gr_text` on a copper layer, as the copper letters it etches.
+///
+/// `None` for a text that is not on copper or is hidden: neither reaches the
+/// copper. `Err` names a text that does reach it but that this model cannot
+/// draw where KiCad does - turned, on more than one line, knocked out of a
+/// filled box, or carrying a variable KiCad fills in from the project.
+///
+/// KiCad places a text by the middle of its box unless `justify` says left,
+/// right, top or bottom; the box here is this project's own font's, so a
+/// justified text keeps its anchored edge where KiCad has it. The first number
+/// of `size` is the height: `kicad-cli` 10.0.6 draws `(size 2 1)` 2 mm tall.
+fn copper_text(
+    elem: &Sexp,
+    origin: frame::Origin,
+) -> Option<Result<cypcb_world::components::BoardText, &'static str>> {
+    let list = elem.list().ok()?;
+    let content = get_string(list.get(1)?)?;
+    let says_yes = |node: &Sexp| {
+        node.list()
+            .map(|sub| sub.get(1).and_then(get_string).as_deref() != Some("no"))
+            .unwrap_or(false)
+    };
+    let mut layer = None;
+    let mut knockout = false;
+    let mut at = None;
+    let mut angle = 0.0;
+    let mut hidden = false;
+    let mut height = None;
+    let mut thickness = None;
+    let mut justify: Vec<String> = Vec::new();
+    for child in &list[2..] {
+        match list_name(child).as_deref() {
+            Some("layer") => {
+                if let Ok(sub) = child.list() {
+                    layer = sub
+                        .get(1)
+                        .and_then(get_string)
+                        .and_then(|name| parse_layer_name(&name));
+                    knockout = sub[1..]
+                        .iter()
+                        .any(|word| get_string(word).as_deref() == Some("knockout"));
+                }
+            }
+            Some("at") => {
+                if let Ok(sub) = child.list() {
+                    if let (Some(x), Some(y)) =
+                        (sub.get(1).and_then(get_f64), sub.get(2).and_then(get_f64))
+                    {
+                        at = Some((x, y));
+                    }
+                    angle = sub.get(3).and_then(get_f64).unwrap_or(0.0);
+                }
+            }
+            Some("hide") => hidden |= says_yes(child),
+            Some("effects") => {
+                let Ok(effects) = child.list() else { continue };
+                for effect in &effects[1..] {
+                    if get_string(effect).as_deref() == Some("hide") {
+                        hidden = true;
+                    }
+                    match list_name(effect).as_deref() {
+                        Some("hide") => hidden |= says_yes(effect),
+                        Some("font") => {
+                            let Ok(font) = effect.list() else { continue };
+                            for part in &font[1..] {
+                                let first = || {
+                                    part.list()
+                                        .ok()
+                                        .and_then(|sub| sub.get(1).and_then(get_f64))
+                                };
+                                match list_name(part).as_deref() {
+                                    Some("size") => height = first(),
+                                    Some("thickness") => thickness = first(),
+                                    _ => {}
+                                }
+                            }
+                        }
+                        Some("justify") => {
+                            justify = effect
+                                .list()
+                                .map(|sub| sub[1..].iter().filter_map(get_string).collect())
+                                .unwrap_or_default();
+                        }
+                        _ => {}
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+    let layer = layer.filter(|layer| layer.is_copper())?;
+    if hidden {
+        return None;
+    }
+    if content.contains('\n') || content.contains("\\n") {
+        return Some(Err("on more than one line"));
+    }
+    if content.contains("${") {
+        return Some(Err("with a variable KiCad fills in"));
+    }
+    if angle.rem_euclid(360.0) != 0.0 {
+        return Some(Err("turned"));
+    }
+    if knockout {
+        return Some(Err("knocked out of a filled box"));
+    }
+    let (Some((x, y)), Some(height), Some(thickness)) = (at, height, thickness) else {
+        return Some(Err("with no position, size or stroke width"));
+    };
+    let height = Nm::from_mm(height);
+    let mut position = frame::board_point(origin, x, y);
+    let half_width = cypcb_world::silk_text::text_width(&content, height).0 / 2;
+    let says = |word: &str| justify.iter().any(|said| said == word);
+    // A mirrored text is read from the other face, so its left is the
+    // sheet's right: `kicad-cli` 10.0.6 draws `justify left mirror` running
+    // left from the anchor.
+    let run_right = if says("mirror") { -1 } else { 1 };
+    if says("left") {
+        position.x.0 += run_right * half_width;
+    } else if says("right") {
+        position.x.0 -= run_right * half_width;
+    }
+    if says("bottom") {
+        position.y.0 += height.0 / 2;
+    } else if says("top") {
+        position.y.0 -= height.0 / 2;
+    }
+    Some(Ok(cypcb_world::components::BoardText {
+        content,
+        position,
+        layer,
+        height,
+        copper: Some(Nm::from_mm(thickness)),
+    }))
 }
 
 /// Extract an f64 from a Sexp string.

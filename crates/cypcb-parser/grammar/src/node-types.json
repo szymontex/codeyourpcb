@@ -2471,6 +2471,22 @@
     }
   },
   {
+    "type": "text_copper",
+    "named": true,
+    "fields": {
+      "width": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
     "type": "text_definition",
     "named": true,
     "fields": {
@@ -2521,12 +2537,17 @@
         "required": true,
         "types": [
           {
-            "type": "layer_name",
+            "type": "text_layer_name",
             "named": true
           }
         ]
       }
     }
+  },
+  {
+    "type": "text_layer_name",
+    "named": true,
+    "fields": {}
   },
   {
     "type": "text_property",
@@ -2538,6 +2559,10 @@
       "types": [
         {
           "type": "text_at",
+          "named": true
+        },
+        {
+          "type": "text_copper",
           "named": true
         },
         {

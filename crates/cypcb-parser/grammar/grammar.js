@@ -114,6 +114,7 @@ module.exports = grammar({
       $.text_at,
       $.text_layer,
       $.text_height,
+      $.text_copper,
     ),
 
     text_at: $ => seq(
@@ -123,9 +124,19 @@ module.exports = grammar({
       field('y', $.dimension),
     ),
 
-    text_layer: $ => seq('layer', field('name', $.layer_name)),
+    // A legend names its side; copper letters may stand on an inner layer.
+    text_layer: $ => seq('layer', field('name', $.text_layer_name)),
+
+    text_layer_name: $ => choice(
+      'top', 'bottom', 'all', 'Top', 'Bottom', 'All',
+      'inner1', 'inner2', 'inner3', 'inner4',
+      'Inner1', 'Inner2', 'Inner3', 'Inner4',
+    ),
 
     text_height: $ => seq('height', field('value', $.dimension)),
+
+    // `copper 0.3mm`: the letters are copper, each stroke this wide.
+    text_copper: $ => seq('copper', field('width', $.dimension)),
 
     // outline { point 0mm, 0mm  point 40mm, 0mm  ... }
     //

@@ -2132,7 +2132,8 @@ impl<'a> Reader<'a> {
         })
     }
 
-    /// `text "REV B" { at 5mm, 2mm  layer top  height 1.5mm }`.
+    /// `text "REV B" { at 5mm, 2mm  layer top  height 1.5mm }`, and
+    /// `copper 0.3mm` for letters made of copper rather than ink.
     ///
     /// Only the position is required: a legend with no height takes the one
     /// every designator is printed at, and a legend with no layer is on the
@@ -2151,6 +2152,7 @@ impl<'a> Reader<'a> {
         let mut at = None;
         let mut layer = None;
         let mut height = None;
+        let mut copper = None;
 
         while !self.done() && !self.eat(&TokenKind::RBrace) {
             match self.peek_ident() {
@@ -2178,7 +2180,14 @@ impl<'a> Reader<'a> {
                         None => self.unexpected("a height like `1.5mm`"),
                     }
                 }
-                _ => self.unknown_property("text", &["at", "layer", "height"]),
+                Some("copper") => {
+                    self.bump();
+                    match self.dimension() {
+                        Some(value) => copper = Some(value),
+                        None => self.unexpected("the width of a copper stroke like `0.3mm`"),
+                    }
+                }
+                _ => self.unknown_property("text", &["at", "layer", "height", "copper"]),
             }
         }
 
@@ -2192,6 +2201,7 @@ impl<'a> Reader<'a> {
             at,
             layer,
             height,
+            copper,
             span: Span::new(start, self.behind()),
         })
     }

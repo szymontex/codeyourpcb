@@ -7,8 +7,9 @@
 //!
 //! Glyphs live on a 0..1 box and are described as polylines. Only what a
 //! reference designator needs is here: capitals, digits, and the three
-//! separators that turn up in net and part names. Anything else prints as
-//! nothing rather than as a wrong character.
+//! separators that turn up in net and part names - and the six marks that
+//! copper legends on KiCad's test boards carry (`+ / = < > :`). Anything else
+//! prints as nothing rather than as a wrong character.
 //!
 //! # Why this lives in the model rather than in the exporter
 //!
@@ -283,6 +284,12 @@ pub fn glyph(c: char) -> Option<Strokes> {
         '-' => &[&[(0.1, 0.5), (0.9, 0.5)]],
         '_' => &[&[(0.0, 0.0), (1.0, 0.0)]],
         '.' => &[&[(0.4, 0.0), (0.6, 0.0)]],
+        ':' => &[&[(0.4, 0.25), (0.6, 0.25)], &[(0.4, 0.75), (0.6, 0.75)]],
+        '+' => &[&[(0.5, 0.2), (0.5, 0.8)], &[(0.2, 0.5), (0.8, 0.5)]],
+        '/' => &[&[(0.1, 0.0), (0.9, 1.0)]],
+        '=' => &[&[(0.1, 0.35), (0.9, 0.35)], &[(0.1, 0.65), (0.9, 0.65)]],
+        '<' => &[&[(0.9, 0.85), (0.1, 0.5), (0.9, 0.15)]],
+        '>' => &[&[(0.1, 0.85), (0.9, 0.5), (0.1, 0.15)]],
         ' ' => &[],
         _ => return None,
     })
@@ -397,15 +404,49 @@ pub fn designator_strokes(
     rise: Nm,
 ) -> Vec<SilkShape> {
     let height_nm = height.raw() as f32;
-    let glyph_width = height_nm * GLYPH_ASPECT;
-    let advance = glyph_width * (1.0 + ADVANCE_GAP);
-    let total = width_in_glyphs(text) * glyph_width;
-    let start_x = centre.x.raw() as f32 - total / 2.0;
     // Above the part's own artwork, or the floor, whichever is higher. A name
     // printed inside the courtyard is a name printed on the pads the courtyard
     // encloses.
     let clear_of_artwork = rise.raw() as f32 + width.raw() as f32 * ARTWORK_GAP_STROKES;
     let baseline_y = centre.y.raw() as f32 + clear_of_artwork.max(height_nm * BASELINE_RISE);
+    strokes_on_baseline(text, centre.x.raw() as f32, baseline_y, height_nm, width)
+}
+
+/// The strokes of `text` with the middle of its box at `centre`.
+///
+/// A designator is lifted clear of its part; words on a board sit where they
+/// were put. KiCad places a text by the middle of its box unless the file says
+/// otherwise, and copper letters land on the copper where KiCad etches them.
+pub fn centred_strokes(text: &str, centre: Point, height: Nm, width: Nm) -> Vec<SilkShape> {
+    let height_nm = height.raw() as f32;
+    strokes_on_baseline(
+        text,
+        centre.x.raw() as f32,
+        centre.y.raw() as f32 - height_nm / 2.0,
+        height_nm,
+        width,
+    )
+}
+
+/// How wide `text` is at `height`, from the left of its first glyph box to
+/// the right of its last.
+pub fn text_width(text: &str, height: Nm) -> Nm {
+    Nm((width_in_glyphs(text) * height.raw() as f32 * GLYPH_ASPECT) as i64)
+}
+
+/// Lay `text` out centred on `centre_x`, its glyph boxes standing on
+/// `baseline_y`.
+fn strokes_on_baseline(
+    text: &str,
+    centre_x: f32,
+    baseline_y: f32,
+    height_nm: f32,
+    width: Nm,
+) -> Vec<SilkShape> {
+    let glyph_width = height_nm * GLYPH_ASPECT;
+    let advance = glyph_width * (1.0 + ADVANCE_GAP);
+    let total = width_in_glyphs(text) * glyph_width;
+    let start_x = centre_x - total / 2.0;
 
     let mut out = Vec::new();
     for (index, character) in text.chars().enumerate() {
@@ -434,6 +475,35 @@ pub fn designator_strokes(
     out
 }
 
+/// The strokes of every copper letter on `layer`, each with its width.
+///
+/// Copper letters are copper like a track: the Gerber draws them, and a pour
+/// keeps its clearance from them. Both read this, so the letters the board
+/// house etches are the letters the pour was cut around. They are drawn with
+/// the middle of their box where they were put, from the same font as the
+/// legend.
+pub fn copper_letters(
+    world: &mut crate::BoardWorld,
+    layer: crate::Layer,
+) -> Vec<(Point, Point, Nm)> {
+    let texts: Vec<crate::components::BoardText> =
+        in_build_order::<&crate::components::BoardText>(world.ecs_mut())
+            .into_iter()
+            .filter(|text| text.layer == layer && text.copper.is_some())
+            .cloned()
+            .collect();
+    let mut out = Vec::new();
+    for text in texts {
+        let Some(width) = text.copper else { continue };
+        for shape in centred_strokes(&text.content, text.position, text.height, width) {
+            if let SilkShape::Segment { start, end, width } = shape {
+                out.push((start, end, width));
+            }
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -446,6 +516,30 @@ mod tests {
         for c in "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_. ".chars() {
             assert!(glyph(c).is_some(), "no glyph for {c:?}");
         }
+    }
+
+    #[test]
+    fn every_mark_a_copper_legend_on_kicads_test_boards_carries_has_a_glyph() {
+        // `+8/12V`, `1=>>`, `<<- error`, `High_current netclass:`.
+        for c in "+/=<>:".chars() {
+            assert!(glyph(c).is_some(), "no glyph for {c:?}");
+        }
+    }
+
+    #[test]
+    fn centred_words_have_the_middle_of_their_box_where_they_were_put() {
+        let centre = Point::from_mm(10.0, 20.0);
+        let height = Nm::from_mm(2.0);
+        let shapes = centred_strokes("HH", centre, height, Nm::from_mm(0.2));
+        let (left, right, bottom, top) = extent(&shapes);
+        let half = text_width("HH", height).0 / 2;
+        assert!((left - (centre.x.0 - half)).abs() <= 2, "{left}");
+        assert!((right - (centre.x.0 + half)).abs() <= 2, "{right}");
+        assert!(
+            (bottom - (centre.y.0 - height.0 / 2)).abs() <= 2,
+            "{bottom}"
+        );
+        assert!((top - (centre.y.0 + height.0 / 2)).abs() <= 2, "{top}");
     }
 
     #[test]

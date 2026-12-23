@@ -1324,6 +1324,22 @@ fn copper_in_the_way(
         foreign.lands.push(Land::disc(via.position, radius));
     }
 
+    // Copper letters belong to no net, so every pour keeps clear of them: a
+    // pour run over a word joins the word to its net and leaves no word.
+    for (from, to, width) in crate::silk_text::copper_letters(world, layer) {
+        let half_width = Nm(width.0 / 2);
+        foreign.tracks.push(Track {
+            from,
+            to,
+            half_width,
+        });
+        for end in [from, to] {
+            if seen.insert((end.x.0, end.y.0, half_width.0)) {
+                foreign.ends.push(Land::disc(end, half_width));
+            }
+        }
+    }
+
     (foreign, own)
 }
 

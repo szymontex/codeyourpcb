@@ -611,6 +611,7 @@ pub fn write_board_with_rules(
     write_copper(world, origin, &net_number, &mut out);
     write_zones(world, origin, &net_number, rules.as_ref(), &mut out);
     write_teardrops(world, origin, &net_number, &mut out);
+    write_copper_letters(world, origin, &mut out);
 
     let _ = writeln!(out, ")");
     out
@@ -932,6 +933,34 @@ fn write_legend(
             mm(x2),
             local_y(y2),
             stroke
+        );
+    }
+}
+
+/// Words in copper, one `gr_text` each, on the copper layer they stand on.
+///
+/// The middle of the box is where the text was put, which is where KiCad
+/// places a text that states no `justify`. Both sizes are the height: this
+/// project's letters have one width for a height, and the file says how wide
+/// a KiCad glyph is, which is not the same number.
+fn write_copper_letters(world: &mut BoardWorld, origin: cypcb_core::Point, out: &mut String) {
+    let texts: Vec<cypcb_world::components::BoardText> =
+        in_build_order::<&cypcb_world::components::BoardText>(world.ecs_mut())
+            .into_iter()
+            .filter(|text| text.copper.is_some())
+            .cloned()
+            .collect();
+    for text in texts {
+        let (Some(layer), Some(width)) = (copper_layer(text.layer), text.copper) else {
+            continue;
+        };
+        let (x, y) = on_sheet(origin, text.position.x, text.position.y);
+        let _ = writeln!(
+            out,
+            "  (gr_text \"{}\" (at {x} {y}) (layer \"{layer}\") (effects (font (size {h} {h}) (thickness {w}))))",
+            escaped(&text.content),
+            h = mm(text.height),
+            w = mm(width),
         );
     }
 }

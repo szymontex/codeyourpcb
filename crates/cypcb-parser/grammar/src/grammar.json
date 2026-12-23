@@ -279,6 +279,10 @@
         {
           "type": "SYMBOL",
           "name": "text_height"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "text_copper"
         }
       ]
     },
@@ -323,8 +327,69 @@
           "name": "name",
           "content": {
             "type": "SYMBOL",
-            "name": "layer_name"
+            "name": "text_layer_name"
           }
+        }
+      ]
+    },
+    "text_layer_name": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "top"
+        },
+        {
+          "type": "STRING",
+          "value": "bottom"
+        },
+        {
+          "type": "STRING",
+          "value": "all"
+        },
+        {
+          "type": "STRING",
+          "value": "Top"
+        },
+        {
+          "type": "STRING",
+          "value": "Bottom"
+        },
+        {
+          "type": "STRING",
+          "value": "All"
+        },
+        {
+          "type": "STRING",
+          "value": "inner1"
+        },
+        {
+          "type": "STRING",
+          "value": "inner2"
+        },
+        {
+          "type": "STRING",
+          "value": "inner3"
+        },
+        {
+          "type": "STRING",
+          "value": "inner4"
+        },
+        {
+          "type": "STRING",
+          "value": "Inner1"
+        },
+        {
+          "type": "STRING",
+          "value": "Inner2"
+        },
+        {
+          "type": "STRING",
+          "value": "Inner3"
+        },
+        {
+          "type": "STRING",
+          "value": "Inner4"
         }
       ]
     },
@@ -338,6 +403,23 @@
         {
           "type": "FIELD",
           "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
+        }
+      ]
+    },
+    "text_copper": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "copper"
+        },
+        {
+          "type": "FIELD",
+          "name": "width",
           "content": {
             "type": "SYMBOL",
             "name": "dimension"

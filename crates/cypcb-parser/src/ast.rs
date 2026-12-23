@@ -200,7 +200,8 @@ pub struct DimensionDef {
     pub span: Span,
 }
 
-/// Words on the board: `text "REV B" { at 5mm, 2mm layer top height 1.5mm }`.
+/// Words on the board: `text "REV B" { at 5mm, 2mm layer top height 1.5mm }`,
+/// or in copper: `text "REV B" { at 5mm, 2mm layer bottom copper 0.3mm }`.
 ///
 /// The legend already carries every part's designator, drawn from the same
 /// stroke font. This is for what a design wants to say that is not a
@@ -216,6 +217,9 @@ pub struct TextDef {
     pub layer: Option<String>,
     /// How tall the letters are. `None` takes the legend's own height.
     pub height: Option<Dimension>,
+    /// `copper 0.3mm`: the letters are copper on the named layer, each stroke
+    /// this wide. `None` is ink on the legend, drawn at the fab's silk line.
+    pub copper: Option<Dimension>,
     /// Source span.
     pub span: Span,
 }

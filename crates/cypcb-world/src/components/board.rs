@@ -703,7 +703,8 @@ impl BoardDimension {
     }
 }
 
-/// Words a design put on the legend: `text "REV B" { at 5mm, 2mm }`.
+/// Words a design put on the legend: `text "REV B" { at 5mm, 2mm }`, or in
+/// copper: `text "TOP" { at 5mm, 2mm  layer top  copper 0.3mm }`.
 ///
 /// Every part's designator is already printed from `silk_text`; this is what a
 /// board wants to say that is not a designator - a revision, a label beside a
@@ -715,10 +716,13 @@ pub struct BoardText {
     pub content: String,
     /// The middle of the text.
     pub position: cypcb_core::Point,
-    /// `TopSilk` or `BottomSilk`.
+    /// `TopSilk` or `BottomSilk`, or a copper layer when `copper` is set.
     pub layer: crate::Layer,
     /// Height of the letters.
     pub height: cypcb_core::Nm,
+    /// The width of each stroke when the letters are copper. `None` is ink on
+    /// the legend, drawn at the fab's silk line like every designator.
+    pub copper: Option<cypcb_core::Nm>,
 }
 
 impl BoardText {
