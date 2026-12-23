@@ -72,7 +72,10 @@ board sensor {
 does not say its own with `mask` on the pad. A board that says nothing is
 opened by the fabricator's table. The export, `check`'s `solder-mask-bridge`
 and `to-kicad` all take it. A KiCad board keeps it as `pad_to_mask_clearance`,
-and `from-kicad` writes it here.
+and `from-kicad` writes it here. A KiCad part can state one for its own pads,
+`(footprint ... (solder_mask_margin ...))`; `from-kicad` writes it as `mask` on
+each of those pads that states none, and `to-kicad` writes every pad's own
+margin back on the pad.
 
 ### Teardrops
 
