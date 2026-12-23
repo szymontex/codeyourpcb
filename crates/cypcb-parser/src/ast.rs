@@ -1071,8 +1071,26 @@ pub struct PadDef {
     /// pad. Without it `from-kicad` wrote the anchor alone, and the bar of a
     /// jumper was gone from the design without a word.
     pub drawn: Vec<DrawnDef>,
+    /// What the pad is on, when it is not what its kind is on.
+    ///
+    /// `on copper, mask`. A surface pad is copper, paste and mask on its
+    /// face, and a drilled pad is copper on every layer and mask on both
+    /// faces; KiCad lists each pad's own, and a pad that differs - a test
+    /// point without paste, a stencil window with no copper, a drilled pad
+    /// left under the mask, an unplated hole - came back from a save as its
+    /// kind. `None` for nearly every pad.
+    pub on: Option<PadLayers>,
     /// Source span.
     pub span: Span,
+}
+
+/// The layers a pad is on, by kind: its copper, its mask opening and its
+/// paste. For a drilled pad the mask and the paste are on both faces.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize)]
+pub struct PadLayers {
+    pub copper: bool,
+    pub mask: bool,
+    pub paste: bool,
 }
 
 /// One piece of copper drawn on a pad, in the pad's own frame.

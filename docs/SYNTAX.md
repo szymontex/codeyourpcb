@@ -1245,7 +1245,7 @@ Define custom footprints inline:
 footprint <name> {
     description "<text>"
     courtyard <width> x <height> [at <x>, <y>]
-    pad <number> <shape> at <x>, <y> size <w> x <h> [drill <d> [x <d2>]] [corner <n>%] [mask <m>]
+    pad <number> <shape> at <x>, <y> size <w> x <h> [drill <d> [x <d2>]] [corner <n>%] [mask <m>] [clearance <c>] [on copper, mask, paste]
     silk line <x>, <y> to <x>, <y> [width <w>]
     silk circle <x>, <y> radius <r> [width <w>]
     ...
@@ -1354,6 +1354,20 @@ footprint POLARISED {
 - KiCad writes it inside a pad, or inside a footprint for each pad that states
   none; `from-kicad` gives each pad the figure it ends up with, and `to-kicad`
   writes it back on the pad
+
+**What a pad is on:**
+- `on copper, mask, paste` after the clearance names what the pad is on, when
+  it is not what its kind is on: `pad 1 rect at 0mm, 0mm size 1mm x 1mm on copper, mask`
+- A surface pad is copper, paste and mask on its face; a drilled pad is copper
+  on every layer and mask on both faces, and its `mask` and `paste` are on
+  both faces
+- `on copper, mask` is a test point without paste, `on paste` a stencil window
+  with no copper, `on copper` a drilled pad left under the mask, and a drilled
+  pad `on mask` an unplated hole, which goes in the NPTH drill file
+- Each word once, in any order
+- `from-kicad` writes it for every pad KiCad lists on other layers than its
+  kind, and names the pads it cannot say - a mask or paste on one face of a
+  drilled pad; `to-kicad` writes each pad's own layers back
 
 **Turn:**
 - `rotate <a>` after the pad's position turns the pad inside its footprint,

@@ -690,8 +690,20 @@ module.exports = grammar({
       optional(field('corner', $.corner_spec)),
       optional(field('mask', $.mask_spec)),
       optional(field('clearance', $.pad_clearance_spec)),
+      optional(field('on', $.pad_layers)),
       optional(field('drawn', $.pad_drawn_copper)),
     ),
+
+    // `on copper, mask` is what a pad is on when it is not what its kind is:
+    // a surface pad without paste, a stencil window with no copper, a drilled
+    // pad left under the mask. `from-kicad` wrote every pad as its kind.
+    pad_layers: $ => seq(
+      'on',
+      $.pad_layer,
+      repeat(seq(',', $.pad_layer)),
+    ),
+
+    pad_layer: $ => choice('copper', 'mask', 'paste'),
 
     // `{ fill ... line ... dot ... }` after a pad is copper drawn on it beside
     // the shape it is named by, in the pad's own frame: KiCad's custom pad, an
