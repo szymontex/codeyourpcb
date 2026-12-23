@@ -305,6 +305,24 @@ mod tests {
     }
 
     #[test]
+    fn corners_left_in_a_line_by_a_join_do_not_stop_the_next_one() {
+        // A rectangle with a corner halfway along each long side, the way a
+        // drawn land often comes: one part, of four corners.
+        let ring = [p(0, 0), p(10, 0), p(20, 0), p(20, 10), p(10, 10), p(0, 10)];
+        for start in 0..ring.len() {
+            let turned: Vec<Point> = ring[start..]
+                .iter()
+                .chain(&ring[..start])
+                .copied()
+                .collect();
+            let parts = convex_parts(&turned);
+            assert_eq!(parts.len(), 1, "from {start}: {parts:?}");
+            assert_eq!(parts[0].len(), 4, "from {start}: {parts:?}");
+            assert_eq!(area_of_parts(&parts), twice_area(&ring), "from {start}");
+        }
+    }
+
+    #[test]
     fn a_hollowed_corner_is_two_convex_parts_and_not_the_hollow() {
         let l = [p(0, 0), p(20, 0), p(20, 10), p(10, 10), p(10, 20), p(0, 20)];
         for start in 0..l.len() {
