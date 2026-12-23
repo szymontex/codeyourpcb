@@ -2403,6 +2403,22 @@
           "members": [
             {
               "type": "FIELD",
+              "name": "on",
+              "content": {
+                "type": "SYMBOL",
+                "name": "pad_layers"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
               "name": "drawn",
               "content": {
                 "type": "SYMBOL",
@@ -2413,6 +2429,52 @@
               "type": "BLANK"
             }
           ]
+        }
+      ]
+    },
+    "pad_layers": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "on"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "pad_layer"
+        },
+        {
+          "type": "REPEAT",
+          "content": {
+            "type": "SEQ",
+            "members": [
+              {
+                "type": "STRING",
+                "value": ","
+              },
+              {
+                "type": "SYMBOL",
+                "name": "pad_layer"
+              }
+            ]
+          }
+        }
+      ]
+    },
+    "pad_layer": {
+      "type": "CHOICE",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "copper"
+        },
+        {
+          "type": "STRING",
+          "value": "mask"
+        },
+        {
+          "type": "STRING",
+          "value": "paste"
         }
       ]
     },

@@ -316,6 +316,57 @@ fn stackup_entries(stackup: &Stackup, copper_layers: usize) -> Vec<(String, &'st
 /// The `(type ...)` words come from `BuildDefaultStackupList`, which is what
 /// actually sets the name every board carries: `KEY_COPPER`, `KEY_CORE` and
 /// `KEY_PREPREG` for copper and dielectric, and the human labels
+/// The layers a pad lists in a KiCad board, from the ones it is on.
+///
+/// A surface pad names its face's copper, paste and mask, as many of them as
+/// it is on: the part's own face decides, because the geometry is the
+/// unmirrored footprint and its pads name front-side layers whichever way
+/// round the part is soldered. A drilled pad's copper is `*.Cu`, and its mask
+/// and paste `*.` when on both faces or the one face's when on one. Written
+/// as a surface pad's three and a drilled pad's two whatever the pad was on,
+/// a test point went to KiCad pasted and a stencil window as copper.
+fn pad_layers_for_kicad(pad: &cypcb_world::footprint::PadDef, on_bottom: bool) -> String {
+    let has = |layer: Layer| pad.layers.contains(&layer);
+    let copper = pad.layers.iter().any(|layer| layer.is_copper());
+    let mut names: Vec<String> = Vec::new();
+    if pad.is_smd() {
+        let face = if on_bottom || matches!(pad.layers.first(), Some(Layer::BottomCopper)) {
+            "B"
+        } else {
+            "F"
+        };
+        if copper {
+            names.push(format!("{face}.Cu"));
+        }
+        if has(Layer::TopPaste) || has(Layer::BottomPaste) {
+            names.push(format!("{face}.Paste"));
+        }
+        if has(Layer::TopMask) || has(Layer::BottomMask) {
+            names.push(format!("{face}.Mask"));
+        }
+    } else {
+        if copper {
+            names.push("*.Cu".to_string());
+        }
+        for (top, bottom, kind) in [
+            (Layer::TopMask, Layer::BottomMask, "Mask"),
+            (Layer::TopPaste, Layer::BottomPaste, "Paste"),
+        ] {
+            match (has(top), has(bottom)) {
+                (true, true) => names.push(format!("*.{kind}")),
+                (true, false) => names.push(format!("F.{kind}")),
+                (false, true) => names.push(format!("B.{kind}")),
+                (false, false) => {}
+            }
+        }
+    }
+    names
+        .iter()
+        .map(|name| format!("\"{name}\""))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
 /// `Top Solder Mask`, `Bottom Solder Mask`, `Top Silk Screen` and
 /// `Bottom Silk Screen` for the surface finishes. The defaults in
 /// `BOARD_STACKUP_ITEM`'s constructor - `soldermask`, `silkscreen` - are
@@ -689,20 +740,16 @@ fn write_footprints(
             } else {
                 ("custom", None)
             };
-            let kind = if pad.is_smd() { "smd" } else { "thru_hole" };
-            let layers = if pad.is_smd() {
-                // The part's own face decides, because the geometry above is
-                // the unmirrored footprint: its pads name front-side layers
-                // whichever way round the part is soldered.
-                let bottom = on_bottom || matches!(pad.layers.first(), Some(Layer::BottomCopper));
-                if bottom {
-                    "\"B.Cu\" \"B.Paste\" \"B.Mask\"".to_string()
-                } else {
-                    "\"F.Cu\" \"F.Paste\" \"F.Mask\"".to_string()
-                }
+            // An unplated hole is its own kind in KiCad: written as
+            // `thru_hole` it was plated and flashed on every copper layer.
+            let kind = if pad.is_smd() {
+                "smd"
+            } else if pad.is_non_plated() {
+                "np_thru_hole"
             } else {
-                "\"*.Cu\" \"*.Mask\"".to_string()
+                "thru_hole"
             };
+            let layers = pad_layers_for_kicad(pad, on_bottom);
 
             let net = connections
                 .as_ref()

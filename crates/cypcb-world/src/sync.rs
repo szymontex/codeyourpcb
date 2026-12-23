@@ -2360,27 +2360,55 @@ fn convert_footprint_def(fp_def: &FootprintDef, copper_layers: u8) -> Footprint 
                     clearance: p.clearance.as_ref().map(|c| c.to_nm()),
                     // Copper drawn on the pad, in its own frame, as written.
                     drawn: p.drawn.iter().map(drawn_copper).collect(),
-                    layers: if is_tht {
-                        // A drilled hole goes through the whole board, so its
-                        // copper is on every copper layer the board has - not just
-                        // the outer two.
-                        // Zero-based: `Layer::Inner(0)` is the first inner layer,
-                        // which `job.rs` names `In1` and the DSL spells `Inner1`.
-                        let mut layers = vec![Layer::TopCopper];
-                        for inner in 0..copper_layers.saturating_sub(2) {
-                            layers.push(Layer::Inner(inner));
+                    layers: {
+                        // What the pad is on: what it says after `on`, or
+                        // what its kind is on - a drilled pad copper and an
+                        // opening on both faces, a surface pad copper, paste
+                        // and mask on its own.
+                        let on = p.on.unwrap_or(cypcb_parser::ast::PadLayers {
+                            copper: true,
+                            mask: true,
+                            paste: !is_tht,
+                        });
+                        let mut layers = Vec::new();
+                        if is_tht {
+                            if on.copper {
+                                // A drilled hole goes through the whole board,
+                                // so its copper is on every copper layer the
+                                // board has - not just the outer two.
+                                // Zero-based: `Layer::Inner(0)` is the first
+                                // inner layer, which `job.rs` names `In1` and
+                                // the DSL spells `Inner1`.
+                                layers.push(Layer::TopCopper);
+                                for inner in 0..copper_layers.saturating_sub(2) {
+                                    layers.push(Layer::Inner(inner));
+                                }
+                                if copper_layers > 1 {
+                                    layers.push(Layer::BottomCopper);
+                                }
+                            }
+                            // Open on both faces, where the joint is soldered
+                            // and where the lead comes through.
+                            if on.mask {
+                                layers.push(Layer::TopMask);
+                                layers.push(Layer::BottomMask);
+                            }
+                            if on.paste {
+                                layers.push(Layer::TopPaste);
+                                layers.push(Layer::BottomPaste);
+                            }
+                        } else {
+                            if on.copper {
+                                layers.push(Layer::TopCopper);
+                            }
+                            if on.paste {
+                                layers.push(Layer::TopPaste);
+                            }
+                            if on.mask {
+                                layers.push(Layer::TopMask);
+                            }
                         }
-                        if copper_layers > 1 {
-                            layers.push(Layer::BottomCopper);
-                        }
-                        // Open on both faces, where the joint is soldered
-                        // and where the lead comes through.
-                        layers.push(Layer::TopMask);
-                        layers.push(Layer::BottomMask);
                         layers
-                    } else {
-                        // SMD pads on top copper with paste and mask
-                        vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask]
                     },
                     rotation: p
                         .rotation

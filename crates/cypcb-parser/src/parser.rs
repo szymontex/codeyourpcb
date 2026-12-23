@@ -36,11 +36,11 @@ use crate::ast::{
     Definition, DiffPairDef, Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef,
     HatchDef, Identifier, ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef,
     LayerType, ModuleDef, ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints,
-    NetDef, OutlineDef, PadDef, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef,
-    PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile,
-    Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef,
-    Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef,
-    ZoneKind,
+    NetDef, OutlineDef, PadDef, PadLayers, PadShape, PadsJoin, PhysicalValue, PinDeclaration,
+    PinId, PinRef, PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty,
+    SourceFile, Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty,
+    TextDef, Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia,
+    ZoneDef, ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::node_kinds;
@@ -1275,6 +1275,12 @@ impl CypcbParser {
             None => Vec::new(),
         };
 
+        // `on copper, mask`, the same list the hand reader takes.
+        let on = match get_child_by_field(node, "on") {
+            Some(list) => Some(self.convert_pad_layers(source, &list, errors)?),
+            None => None,
+        };
+
         Some(PadDef {
             number,
             shape,
@@ -1285,12 +1291,45 @@ impl CypcbParser {
             drill,
             drill_height,
             corner_ratio,
+            on,
             mask_margin,
             clearance,
             rotation,
             drawn,
             span: span_of(node),
         })
+    }
+
+    /// The kinds of layer an `on` list names, each once.
+    fn convert_pad_layers(
+        &self,
+        source: &str,
+        list: &Node,
+        errors: &mut Vec<ParseError>,
+    ) -> Option<PadLayers> {
+        let mut on = PadLayers::default();
+        let mut cursor = list.walk();
+        for child in list.children(&mut cursor) {
+            if child.kind() != "pad_layer" {
+                continue;
+            }
+            let word = &source[child.byte_range()];
+            let slot = match word {
+                "copper" => &mut on.copper,
+                "mask" => &mut on.mask,
+                _ => &mut on.paste,
+            };
+            if *slot {
+                errors.push(ParseError::syntax(
+                    "each of `copper`, `mask` and `paste` once",
+                    source.to_string(),
+                    span_of(&child).to_miette(),
+                ));
+                return None;
+            }
+            *slot = true;
+        }
+        Some(on)
     }
 
     /// The pieces of a pad's drawn copper block.

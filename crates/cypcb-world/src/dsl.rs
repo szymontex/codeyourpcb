@@ -75,6 +75,47 @@ fn point_as_written(at: cypcb_core::Point) -> String {
 }
 
 /// A piece of copper drawn on a pad, as the language writes it.
+/// The `on` list for a pad, when its layers are not its kind's, and whether
+/// the list says all of them.
+///
+/// A drilled pad is copper on every layer and mask on both faces, a surface
+/// pad copper, paste and mask on its face; `on` names the kinds of layer a
+/// pad is on, and for a drilled pad its mask and paste are on both faces.
+fn pad_layers_as_written(pad: &crate::footprint::PadDef) -> (Option<String>, bool) {
+    use crate::components::Layer;
+    let has = |layer: Layer| pad.layers.contains(&layer);
+    let copper = pad.layers.iter().any(|layer| layer.is_copper());
+    let drilled = pad.drill.is_some();
+    let (mask, paste, whole) = if drilled {
+        (
+            has(Layer::TopMask) || has(Layer::BottomMask),
+            has(Layer::TopPaste) || has(Layer::BottomPaste),
+            has(Layer::TopMask) == has(Layer::BottomMask)
+                && has(Layer::TopPaste) == has(Layer::BottomPaste),
+        )
+    } else {
+        let other_face = pad.layers.iter().any(|layer| {
+            matches!(
+                layer,
+                Layer::BottomCopper | Layer::BottomMask | Layer::BottomPaste | Layer::Inner(_)
+            )
+        });
+        (has(Layer::TopMask), has(Layer::TopPaste), !other_face)
+    };
+    if !copper && !mask && !paste {
+        return (None, false);
+    }
+    let kind = (true, true, !drilled);
+    if (copper, mask, paste) == kind {
+        return (None, whole);
+    }
+    let words: Vec<&str> = [(copper, "copper"), (mask, "mask"), (paste, "paste")]
+        .into_iter()
+        .filter_map(|(on, word)| on.then_some(word))
+        .collect();
+    (Some(words.join(", ")), whole)
+}
+
 fn drawn_as_written(piece: &crate::footprint::DrawnCopper) -> String {
     let path = |points: &[cypcb_core::Point]| {
         points
@@ -1571,6 +1612,7 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         std::collections::HashMap::new();
     let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
     let mut offset_holes = 0usize;
+    let mut layers_not_said = 0usize;
     let mut placed_by_field = 0usize;
     for name in &used {
         if builtin.contains(name) {
@@ -1682,6 +1724,16 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             // checked against its nets instead.
             if let Some(clearance) = pad.clearance {
                 let _ = write!(out, " clearance {}mm", format_mm(clearance.0 as f64 / 1e6));
+            }
+            // What the pad is on, when it is not what its kind is on. Dropped
+            // here, a KiCad test point came back pasted, a stencil window came
+            // back as copper and an unplated hole came back plated.
+            let (on, said_whole) = pad_layers_as_written(pad);
+            if !said_whole {
+                layers_not_said += 1;
+            }
+            if let Some(on) = on {
+                let _ = write!(out, " on {on}");
             }
             // The copper drawn on the pad beside its shape: KiCad's custom
             // pad. Dropped here, a solder jumper's bar was gone from a board
@@ -2070,6 +2122,15 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     if offset_holes > 0 {
         not_written.push(format!(
             "{offset_holes} pad(s) with the hole off the middle of the copper written with it in the middle"
+        ));
+    }
+
+    // A pad on a set of layers `on` cannot name: a mask or paste on one face
+    // of a drilled pad, a surface pad with layers on both faces, a pad on no
+    // layer at all. Written as the nearest the language can say.
+    if layers_not_said > 0 {
+        not_written.push(format!(
+            "{layers_not_said} pad(s) on a set of layers the language cannot say written as the nearest it can"
         ));
     }
 

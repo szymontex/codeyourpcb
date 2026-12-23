@@ -23,10 +23,10 @@ use crate::ast::{
     Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
     ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType, ModuleDef,
     ModuleInstance, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef,
-    PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
-    PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer,
-    StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc,
-    TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
+    PadLayers, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection,
+    PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef,
+    StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind,
+    TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::lexer::{tokenize, Token, TokenKind};
@@ -1559,6 +1559,31 @@ impl<'a> Reader<'a> {
         Some(format_pad_number(value))
     }
 
+    /// `copper, mask, paste` after `on`: one or more, each once.
+    fn pad_layers(&mut self) -> Option<PadLayers> {
+        let mut on = PadLayers::default();
+        loop {
+            let slot = if self.eat_word("copper") {
+                &mut on.copper
+            } else if self.eat_word("mask") {
+                &mut on.mask
+            } else if self.eat_word("paste") {
+                &mut on.paste
+            } else {
+                self.unexpected("`copper`, `mask` or `paste`");
+                return None;
+            };
+            if *slot {
+                self.unexpected("each of `copper`, `mask` and `paste` once");
+                return None;
+            }
+            *slot = true;
+            if !self.eat(&TokenKind::Comma) {
+                return Some(on);
+            }
+        }
+    }
+
     fn pad(&mut self, start: usize) -> Option<PadDef> {
         self.bump(); // `pad`
                      // A bare number, a bare identifier, or a quoted string - the last of
@@ -1668,6 +1693,15 @@ impl<'a> Reader<'a> {
             None
         };
 
+        // `on copper, mask` is what the pad is on when it is not what its
+        // kind is: a surface pad without paste, a stencil window with no
+        // copper, a drilled pad left under the mask.
+        let on = if self.eat_word("on") {
+            Some(self.pad_layers()?)
+        } else {
+            None
+        };
+
         // `{ fill ... line ... dot ... }` is copper drawn on the pad beside
         // the shape it is named by: KiCad's custom pad.
         let drawn = if self.peek() == Some(&TokenKind::LBrace) {
@@ -1687,6 +1721,7 @@ impl<'a> Reader<'a> {
             drill,
             drill_height,
             corner_ratio,
+            on,
             mask_margin,
             clearance,
             rotation,

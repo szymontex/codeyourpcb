@@ -1445,6 +1445,16 @@
           }
         ]
       },
+      "on": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "pad_layers",
+            "named": true
+          }
+        ]
+      },
       "rotation": {
         "multiple": false,
         "required": false,
@@ -1515,6 +1525,26 @@
         },
         {
           "type": "drawn_line",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "pad_layer",
+    "named": true,
+    "fields": {}
+  },
+  {
+    "type": "pad_layers",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "pad_layer",
           "named": true
         }
       ]

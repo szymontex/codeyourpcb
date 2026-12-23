@@ -275,3 +275,59 @@ fn both_readers_refuse_a_drawn_fill_of_two_corners() {
     assert!(!expected.errors.is_empty(), "the grammar took two corners");
     assert!(!actual.errors.is_empty(), "the reader took two corners");
 }
+
+/// The `on` list of every pad in a source, as each reader read it.
+fn pad_layers(file: &cypcb_parser::ast::SourceFile) -> Vec<Option<cypcb_parser::ast::PadLayers>> {
+    file.definitions
+        .iter()
+        .filter_map(|definition| match definition {
+            cypcb_parser::Definition::Footprint(fp) => Some(&fp.pads),
+            _ => None,
+        })
+        .flatten()
+        .map(|pad| pad.on)
+        .collect()
+}
+
+#[test]
+fn both_readers_read_what_a_pad_is_on() {
+    // `from-kicad` writes one for every KiCad pad that is not on what its
+    // kind is: a test point without paste, a stencil window, an unplated hole.
+    let source = "footprint TP {\n    \
+                  pad 1 rect at 0mm, 0mm size 1mm x 1mm on copper, mask\n    \
+                  pad 2 rect at 2mm, 0mm size 1mm x 1mm on paste\n    \
+                  pad 3 circle at 4mm, 0mm size 2.7mm x 2.7mm drill 2.7mm on mask\n    \
+                  pad 4 circle at 6mm, 0mm size 1.7mm x 1.7mm drill 1mm mask 0.1mm on copper, mask, paste {\n        \
+                  dot 0mm, 0mm radius 1mm\n    }\n    \
+                  pad 5 rect at 8mm, 0mm size 1mm x 1mm\n}\n";
+    let (expected, actual) = (parse(source), reader::read(source));
+    assert!(expected.errors.is_empty(), "{:?}", expected.errors);
+    assert!(actual.errors.is_empty(), "{:?}", actual.errors);
+    assert_eq!(shape(&expected.value), shape(&actual.value));
+    let on = |copper, mask, paste| {
+        Some(cypcb_parser::ast::PadLayers {
+            copper,
+            mask,
+            paste,
+        })
+    };
+    let read = vec![
+        on(true, true, false),
+        on(false, false, true),
+        on(false, true, false),
+        on(true, true, true),
+        None,
+    ];
+    assert_eq!(pad_layers(&actual.value), read);
+    assert_eq!(pad_layers(&expected.value), read);
+}
+
+#[test]
+fn both_readers_refuse_a_layer_named_twice() {
+    let source = "footprint TP {\n    pad 1 rect at 0mm, 0mm size 1mm x 1mm on copper, copper\n}\n";
+    assert!(!parse(source).errors.is_empty(), "tree-sitter took it");
+    assert!(
+        !reader::read(source).errors.is_empty(),
+        "the hand reader took it"
+    );
+}
