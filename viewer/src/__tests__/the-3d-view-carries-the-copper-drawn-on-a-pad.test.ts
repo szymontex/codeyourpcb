@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest';
-import { drawnTriangles } from '../renderer3d';
+import { drawnTriangles, padTriangles } from '../renderer3d';
 import type { PadInfo } from '../types';
 
 /**
@@ -62,6 +62,23 @@ describe('the copper drawn on a pad in the 3D view', () => {
     const bar = { core: [[1_000_000, -200_000], [4_000_000, -200_000], [4_000_000, 200_000], [1_000_000, 200_000]] as [number, number][], radius_nm: 0 };
     const b = bounds(drawnTriangles({ ...PAD, drawn: [bar] }, 10, 20, Math.PI / 2));
     expect([b.minX, b.maxX, b.minY, b.maxY].map((v) => +v.toFixed(9))).toEqual([9.8, 10.2, 21, 24]);
+  });
+
+  it('turns a piece off the axis the way the part turns', () => {
+    // A dot half a millimetre above the part's origin: a part turned 90
+    // degrees counterclockwise carries it half a millimetre to the left.
+    const dot = { core: [[0, 500_000]] as [number, number][], radius_nm: 100_000 };
+    const b = bounds(drawnTriangles({ ...PAD, drawn: [dot] }, 10, 20, Math.PI / 2));
+    expect(+((b.minX + b.maxX) / 2).toFixed(9)).toBe(9.5);
+    expect(+((b.minY + b.maxY) / 2).toFixed(9)).toBe(20);
+  });
+
+  it('builds the pad mesh from its shape and the copper drawn beside it', () => {
+    const bar = { core: [[1_000_000, -200_000], [4_000_000, -200_000], [4_000_000, 200_000], [1_000_000, 200_000]] as [number, number][], radius_nm: 0 };
+    const plain = padTriangles(PAD, 0, 0, 0);
+    const drawn = padTriangles({ ...PAD, drawn: [bar] }, 0, 0, 0);
+    expect(area(plain)).toBeCloseTo(0.09, 9);
+    expect(area(drawn)).toBeCloseTo(0.09 + 1.2, 9);
   });
 
   it('lays nothing for a pad with nothing drawn on it', () => {

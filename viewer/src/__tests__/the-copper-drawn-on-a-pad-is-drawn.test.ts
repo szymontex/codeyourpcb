@@ -95,6 +95,8 @@ describe('the copper drawn on a pad', () => {
     const width = after(calls, 'set:lineWidth', start);
     expect(calls[width].args).toEqual([4]);
     expect(after(calls, 'stroke', width)).toBe(width + 1);
+    // A line is stroked, never filled: filled, its path closes on itself.
+    expect(calls.slice(start, width).map((c) => c.method)).not.toContain('fill');
     expect(calls.some((c) => c.method === 'set:lineCap' && c.args[0] === 'round')).toBe(true);
   });
 

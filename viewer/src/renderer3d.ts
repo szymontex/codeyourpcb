@@ -226,6 +226,30 @@ function addCopperMesh(
  * checked without a WebGL context: what is drilled, where, and how wide.
  */
 /**
+ * A pad's copper as triangles on the board in millimetres: its shape, turned
+ * with its part, and the copper drawn beside it, which the files carry too.
+ */
+export function padTriangles(
+  pad: PadInfo,
+  compXmm: number,
+  compYmm: number,
+  radians: number,
+): number[][] {
+  const cosR = Math.cos(radians);
+  const sinR = Math.sin(radians);
+  const padXmm = pad.x_nm * NM_TO_MM;
+  const padYmm = pad.y_nm * NM_TO_MM;
+  const worldX = compXmm + padXmm * cosR - padYmm * sinR;
+  const worldY = compYmm + padXmm * sinR + padYmm * cosR;
+  const wMm = pad.width_nm * NM_TO_MM;
+  const hMm = pad.height_nm * NM_TO_MM;
+  return [
+    ...Renderer3D.buildPadTriangles(worldX, worldY, wMm, hMm, radians, pad.shape),
+    ...drawnTriangles(pad, compXmm, compYmm, radians),
+  ];
+}
+
+/**
  * The copper drawn on a pad, as triangles on the board in millimetres, each
  * `[x0, y0, x1, y1, x2, y2]`: every convex piece's core fanned from its first
  * corner, and - when it reaches past its core - every side of the core
@@ -1167,30 +1191,12 @@ export class Renderer3D {
       const compXmm = comp.x_nm * NM_TO_MM;
       const compYmm = comp.y_nm * NM_TO_MM;
       const radians = (comp.rotation_mdeg / 1000) * (Math.PI / 180);
-      const cosR = Math.cos(radians);
-      const sinR = Math.sin(radians);
 
       for (const pad of comp.pads) {
-        // Rotate pad offset by component rotation
-        const padXmm = pad.x_nm * NM_TO_MM;
-        const padYmm = pad.y_nm * NM_TO_MM;
-        const rotX = padXmm * cosR - padYmm * sinR;
-        const rotY = padXmm * sinR + padYmm * cosR;
-
-        const worldX = compXmm + rotX;
-        const worldY = compYmm + rotY;
-        const wMm = pad.width_nm * NM_TO_MM;
-        const hMm = pad.height_nm * NM_TO_MM;
-
         const isTop = (pad.layer_mask & LAYER_MASK.TOP_COPPER) !== 0;
         const isBottom = (pad.layer_mask & LAYER_MASK.BOTTOM_COPPER) !== 0;
 
-        // Build pad shape as triangles based on pad.shape, and the copper
-        // drawn beside it, which the files carry with it.
-        const padTris = [
-          ...this.buildPadTriangles(worldX, worldY, wMm, hMm, radians, pad.shape),
-          ...drawnTriangles(pad, compXmm, compYmm, radians),
-        ];
+        const padTris = padTriangles(pad, compXmm, compYmm, radians);
 
         if (isTop) {
           for (const tri of padTris) {
@@ -1264,7 +1270,7 @@ export class Renderer3D {
    * Build triangles for a single pad shape at the given world position.
    * Returns array of [x0,y0, x1,y1, x2,y2] triangles.
    */
-  private buildPadTriangles(
+  static buildPadTriangles(
     cx: number, cy: number,
     w: number, h: number,
     rotation: number,
