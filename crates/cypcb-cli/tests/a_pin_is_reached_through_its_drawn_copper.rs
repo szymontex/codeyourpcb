@@ -113,3 +113,18 @@ fn a_pour_that_covers_only_the_drawn_copper_reaches_the_pin() {
     let said = check("pour-away", &board("14", &away));
     assert_eq!(cut_off(&said).len(), 1, "{said}");
 }
+
+#[test]
+fn a_track_left_on_the_drawn_copper_reaches_the_pin_and_not_the_other() {
+    // The track starts on the bar and stops at x 16, 3.5mm short of `U2`: the
+    // net is in two pieces, and `U1.1` is reached by its piece.
+    let source = board("12.5", "").replace("(segment (start 20 10)", "(segment (start 16 10)");
+    let said = check("left-on-the-bar", &source);
+    assert!(!cut_off(&said).is_empty(), "{said}");
+    assert!(
+        !said
+            .lines()
+            .any(|line| line.contains("U1.1 is on a net that no copper reaches")),
+        "{said}"
+    );
+}
