@@ -307,6 +307,9 @@ impl RoutingGrid {
         // And the teardrops the board holds: copper beside its tracks
         grid.populate_teardrops(world, clearance_cells);
 
+        // And the words etched into the copper: copper of no net
+        grid.populate_copper_letters(world, clearance_cells);
+
         Some(grid)
     }
 
@@ -745,6 +748,39 @@ impl RoutingGrid {
                     self.mark_obstacle(gx, gy, layer_idx, clearance_cells, CELL_TRACE);
                     self.claim_fixed_disc(gx, gy, layer_idx, clearance_cells, net.id());
                 }
+            }
+        }
+    }
+
+    /// Populate the words in copper: strokes of copper that belong to no net,
+    /// marked the way a trace on no net is, so no net is routed through them.
+    ///
+    /// They were not marked at all, so a net with a word between its pads was
+    /// routed straight through the letters and `check` failed the board the
+    /// router had just made.
+    fn populate_copper_letters(&mut self, world: &mut BoardWorld, clearance_cells: u32) {
+        for layer_idx in 0..self.layer_count as usize {
+            let letters = cypcb_world::silk_text::copper_letters(world, index_to_layer(layer_idx));
+            for (start, end, width) in letters {
+                let half_width_cells =
+                    ((width.raw() / 2 + self.resolution - 1) / self.resolution) as u32;
+                let radius_cells = half_width_cells + clearance_cells;
+                self.rasterize_segment(
+                    start.x.raw(),
+                    start.y.raw(),
+                    end.x.raw(),
+                    end.y.raw(),
+                    layer_idx,
+                    radius_cells,
+                    CELL_TRACE,
+                );
+                self.claim_fixed_segment(
+                    [start.x.raw(), start.y.raw()],
+                    [end.x.raw(), end.y.raw()],
+                    layer_idx,
+                    radius_cells,
+                    FIXED_CONTESTED,
+                );
             }
         }
     }

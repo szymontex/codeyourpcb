@@ -46,7 +46,7 @@ use cypcb_world::components::{rotate_about_origin, BoardEdge};
 use cypcb_world::footprint::FootprintLibrary;
 use cypcb_world::BoardWorld;
 
-use crate::grid::{layer_to_index, RoutingGrid};
+use crate::grid::{index_to_layer, layer_to_index, RoutingGrid};
 
 /// One orthogonal step, in chamfer units.
 const STEP_ORTHOGONAL: i32 = 3;
@@ -108,6 +108,7 @@ impl ClearanceField {
         field.seed_edge(world, grid);
         field.seed_copper(world, grid);
         field.seed_teardrops(world, grid);
+        field.seed_copper_letters(world, grid);
         field.transform();
         field
     }
@@ -360,6 +361,33 @@ impl ClearanceField {
                     if teardrop.contains(grid.grid_to_nm(gx, gy)) {
                         self.seed(gx, gy, layer_idx);
                     }
+                }
+            }
+        }
+    }
+
+    /// Seed the strokes of the words in copper: copper of no net, seeded as a
+    /// track's strokes are, with no clearance added.
+    fn seed_copper_letters(&mut self, world: &mut BoardWorld, grid: &RoutingGrid) {
+        for layer_idx in 0..self.layer_count as usize {
+            let letters = cypcb_world::silk_text::copper_letters(world, index_to_layer(layer_idx));
+            for (start, end, width) in letters {
+                let radius_cells =
+                    ((width.raw() / 2 + self.resolution - 1) / self.resolution) as u32;
+                let (x0, y0) = (start.x.raw(), start.y.raw());
+                let dx = (end.x.raw() - x0) as f64;
+                let dy = (end.y.raw() - y0) as f64;
+                let length_nm = (dx * dx + dy * dy).sqrt() as i64;
+                let steps = (length_nm / self.resolution).max(1);
+                for i in 0..=steps {
+                    let t = i as f64 / steps as f64;
+                    self.seed_disc(
+                        x0 + (dx * t) as i64,
+                        y0 + (dy * t) as i64,
+                        layer_idx,
+                        radius_cells,
+                        grid,
+                    );
                 }
             }
         }
