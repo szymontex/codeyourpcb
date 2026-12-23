@@ -61,6 +61,10 @@ fn format_mm(mm: f64) -> String {
 }
 
 /// A number as the language would read it back: `10`, `0.5`, `1.27`.
+/// The suffix the writer files a bottom part's footprint under once it has
+/// set it upright. Not a name a design can write, like `@bottom`.
+const AS_PLACED: &str = "@as-placed";
+
 /// A point as the language writes one: `Xmm, Ymm`.
 fn point_as_written(at: cypcb_core::Point) -> String {
     format!(
@@ -1521,7 +1525,30 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     // wrong pads.
 
     let builtin = crate::footprint::FootprintLibrary::new();
-    let library = world.footprints().clone();
+    let mut library = world.footprints().clone();
+    // A part read from KiCad on the bottom stands against its footprint as
+    // the file holds it, already turned over - KiCad stores a bottom part's
+    // pads where they land, and the reader places them as they are. Written
+    // beside `side bottom` that copy was turned over a second time on reload:
+    // measured 2026-12-23, 846 parts on 38 of KiCad's test boards came back
+    // mirrored. Such a part is written against its footprint set upright,
+    // under a name of its own when a part on the top wears the stored one.
+    for part in &mut parts {
+        if !part.on_bottom || crate::footprint::base_name(&part.footprint) != part.footprint {
+            continue;
+        }
+        let Some(stored) = library.get(&part.footprint) else {
+            continue;
+        };
+        let key = format!("{}{AS_PLACED}", part.footprint);
+        if library.get(&key).is_none() {
+            let mut upright = crate::footprint::mirrored_to_bottom(stored);
+            upright.name = key.clone();
+            upright.description = stored.description.clone();
+            library.register_design(upright);
+        }
+        part.footprint = key;
+    }
     // A part on the bottom is placed against a mirrored copy of its footprint,
     // filed under a derived name - `CAP_POLARISED@bottom` - which is this
     // project's own arrangement rather than anything a design says. Written as
@@ -1559,7 +1586,8 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
         // library a part came from, and this language's own library is keyed
         // by the bare name - so a `0402` that went out to KiCad has to come
         // home as `0402` rather than as `cypcb:0402`.
-        let mut identifier = name.rsplit(':').next().unwrap_or(name.as_str()).to_string();
+        let bare = name.strip_suffix(AS_PLACED).unwrap_or(name.as_str());
+        let mut identifier = bare.rsplit(':').next().unwrap_or(bare).to_string();
         if !taken.insert(identifier.clone()) {
             let mut n = 2;
             while !taken.insert(format!("{identifier}_{n}")) {

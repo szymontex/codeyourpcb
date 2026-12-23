@@ -1107,9 +1107,13 @@ pub fn mirrored_to_bottom(footprint: &Footprint) -> Footprint {
                 position: mirror_point(pad.position),
                 size: pad.size,
                 drill: pad.drill,
-                slot: None,
+                // The slot and the mask opening are the pad's own, in its own
+                // frame, and the flip does not change them. Dropped here, a
+                // slotted pad on the bottom was drilled round and a pad that
+                // asked for its own opening got the board's.
+                slot: pad.slot,
                 layers: pad.layers.iter().map(|layer| flip(*layer)).collect(),
-                mask_margin: None,
+                mask_margin: pad.mask_margin,
                 // What other copper keeps from the pad does not change with
                 // the side it is on.
                 clearance: pad.clearance,
