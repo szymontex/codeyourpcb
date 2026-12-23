@@ -384,6 +384,10 @@ const TYPES: &[(&str, Carried)] = &[
         "cypcb_world::components::board::LayerStack",
         Carried::Written,
     ),
+    (
+        "cypcb_world::components::board::MaskMargin",
+        Carried::Written,
+    ),
     ("cypcb_world::components::board::Stackup", Carried::Written),
     (
         "cypcb_world::components::board::Teardrops",

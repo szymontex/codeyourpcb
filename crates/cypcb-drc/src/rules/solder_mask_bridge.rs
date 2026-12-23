@@ -49,7 +49,10 @@ impl DrcRule for SolderMaskBridgeRule {
     }
 
     fn check(&self, world: &mut BoardWorld, rules: &DesignRules) -> Vec<DrcViolation> {
-        let board_expansion = rules.solder_mask_expansion.0;
+        // The board's own margin, where it states one, over the house's.
+        let board_expansion = world
+            .mask_margin()
+            .map_or(rules.solder_mask_expansion.0, |margin| margin.0);
         let min_bridge = rules.min_solder_mask_bridge.0;
 
         let components: Vec<_> = {

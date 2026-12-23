@@ -1240,6 +1240,9 @@ fn sync_board(
     if let Some(fab) = &board.fab {
         world.set_fab(crate::components::Fab(fab.value.clone()));
     }
+    if let Some(mask) = &board.mask {
+        world.set_mask_margin(crate::components::MaskMargin(mask.to_nm()));
+    }
 
     // A stackup is what the design expects to be built, and both parsers have
     // read it since the board block started refusing what it does not

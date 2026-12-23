@@ -171,6 +171,16 @@ module.exports = grammar({
       $.stackup_property,
       $.fab_property,
       $.teardrops_property,
+      $.board_mask_property,
+    ),
+
+    // mask 0mm
+    //
+    // How far the solder mask opens past the copper of every pad that does
+    // not state its own. KiCad keeps it as `pad_to_mask_clearance`.
+    board_mask_property: $ => seq(
+      'mask',
+      field('margin', $.dimension),
     ),
 
     // size 30mm x 20mm

@@ -333,6 +333,39 @@ fn both_readers_refuse_a_layer_named_twice() {
 }
 
 #[test]
+fn both_readers_read_the_boards_mask_margin() {
+    // `from-kicad` writes it from a KiCad board's `pad_to_mask_clearance`.
+    for (source, margin) in [
+        (
+            "board b {\n    size 10mm x 10mm\n    mask 0.1mm\n}\n",
+            Some(100_000),
+        ),
+        (
+            "board b {\n    size 10mm x 10mm\n    mask 0mm\n}\n",
+            Some(0),
+        ),
+        ("board b {\n    size 10mm x 10mm\n}\n", None),
+    ] {
+        let (expected, actual) = (parse(source), reader::read(source));
+        assert!(expected.errors.is_empty(), "{:?}", expected.errors);
+        assert!(actual.errors.is_empty(), "{:?}", actual.errors);
+        let mask = |file: &cypcb_parser::ast::SourceFile| -> Vec<Option<i64>> {
+            file.definitions
+                .iter()
+                .filter_map(|definition| match definition {
+                    cypcb_parser::Definition::Board(board) => {
+                        Some(board.mask.as_ref().map(|margin| margin.to_nm().0))
+                    }
+                    _ => None,
+                })
+                .collect()
+        };
+        assert_eq!(mask(&actual.value), vec![margin], "{source}");
+        assert_eq!(mask(&expected.value), vec![margin], "{source}");
+    }
+}
+
+#[test]
 fn both_readers_read_words_in_copper() {
     // `from-kicad` writes one for every KiCad text on a copper layer.
     let source =

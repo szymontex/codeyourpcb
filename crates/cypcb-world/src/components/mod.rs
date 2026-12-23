@@ -43,7 +43,7 @@ pub mod zone;
 pub use board::{
     ArcRun, Board, BoardCutouts, BoardDimension, BoardEdge, BoardOutline, BoardSize, BoardText,
     CopperEnvironment, CurveSet, DrillPair, EdgeConnector, EdgeCurves, Fab, LayerCoverage,
-    LayerStack, Stackup, StackupLayer, StackupLayerKind, StackupSheet, Teardrops,
+    LayerStack, MaskMargin, Stackup, StackupLayer, StackupLayerKind, StackupSheet, Teardrops,
 };
 pub use electrical::{
     same_net, LcscPart, NetConnections, NetId, PadInstance, PartSpec, PinConnection, RefDes,

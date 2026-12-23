@@ -423,6 +423,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
     // project and read back lost the layer names and the laminate it had just
     // been given.
     let (stackup, stackup_refusals) = extract_stackup(elements);
+    let mask_margin = extract_mask_margin(elements);
 
     // 4. Extract board outline from Edge.Cuts
     //
@@ -513,6 +514,9 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         // After `set_board`, which is what a stackup attaches to.
         if let Some(stackup) = stackup {
             world.set_stackup(stackup);
+        }
+        if let Some(margin) = mask_margin {
+            world.set_mask_margin(cypcb_world::components::MaskMargin(margin));
         }
     }
 
@@ -1041,6 +1045,24 @@ fn stackup_kind_of(type_name: &str) -> Option<StackupLayerKind> {
 /// `castellated_pads`, `edge_connector`, `dielectric_constraints` - is read
 /// too: those five are what the board is quoted on, and dropping them meant a
 /// board imported from KiCad and sent back out asked for a different build.
+/// How far the mask opens past every pad that states nothing:
+/// `(setup (pad_to_mask_clearance 0))`.
+///
+/// 123 of KiCad's 132 test boards state it and 110 of those say 0. It was not
+/// read, so every pad that stated no margin of its own was opened by the
+/// fabricator table's 0.05 mm, wider than the board asked.
+fn extract_mask_margin(elements: &[Sexp]) -> Option<Nm> {
+    elements
+        .iter()
+        .filter(|elem| list_name(elem).as_deref() == Some("setup"))
+        .filter_map(|setup| setup.list().ok())
+        .flat_map(|list| list.iter())
+        .find(|elem| list_name(elem).as_deref() == Some("pad_to_mask_clearance"))
+        .and_then(|node| node.list().ok())
+        .and_then(|fields| fields.get(1).and_then(get_f64))
+        .map(Nm::from_mm)
+}
+
 fn extract_stackup(elements: &[Sexp]) -> (Option<Stackup>, Vec<String>) {
     let mut refusals = Vec::new();
     let node = elements

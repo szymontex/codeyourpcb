@@ -534,6 +534,27 @@
         {
           "type": "SYMBOL",
           "name": "teardrops_property"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "board_mask_property"
+        }
+      ]
+    },
+    "board_mask_property": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "mask"
+        },
+        {
+          "type": "FIELD",
+          "name": "margin",
+          "content": {
+            "type": "SYMBOL",
+            "name": "dimension"
+          }
         }
       ]
     },

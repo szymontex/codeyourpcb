@@ -1472,6 +1472,7 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
 
     // What the board asked for where its tracks meet its pads.
     let teardrops: Option<crate::components::Teardrops> = world.teardrops();
+    let mask_margin = world.mask_margin();
 
     // The layers a fabricator is expected to press together, likewise carried
     // straight back out. This block was read, checked against the layer count
@@ -1524,6 +1525,9 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             let _ = writeln!(out, "        width {}", format_ratio(teardrops.width));
             let _ = writeln!(out, "    }}");
         }
+    }
+    if let Some(margin) = mask_margin {
+        let _ = writeln!(out, "    mask {}mm", format_mm(margin.to_mm()));
     }
     let _ = writeln!(out, "}}");
 

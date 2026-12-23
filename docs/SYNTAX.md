@@ -56,6 +56,23 @@ board my_circuit {
 - `fab`: Which fabricator the board is for (optional)
 - `stackup`: What the fabricator presses together, top to bottom (optional)
 - `teardrops`: Fillet the joins where tracks meet pads (optional)
+- `mask`: How far the solder mask opens past every pad that states none (optional)
+
+### Mask margin
+
+```
+board sensor {
+    size 24mm x 12mm
+    layers 2
+    mask 0mm
+}
+```
+
+`mask` says how far the solder mask opens past the copper of every pad that
+does not say its own with `mask` on the pad. A board that says nothing is
+opened by the fabricator's table. The export, `check`'s `solder-mask-bridge`
+and `to-kicad` all take it. A KiCad board keeps it as `pad_to_mask_clearance`,
+and `from-kicad` writes it here.
 
 ### Teardrops
 
