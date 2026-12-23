@@ -976,6 +976,19 @@ pub(crate) fn component_pads(world: &mut BoardWorld) -> HashMap<u32, Vec<PadBox>
     out
 }
 
+/// All of one pad's copper on the board: its shape, then the convex pieces of
+/// what is drawn on it. What the rules that ask whether a pin is joined
+/// measure; `PadBox::all_copper` is the same for the checker's own pads.
+pub(crate) fn pad_pieces(
+    pad: &cypcb_world::footprint::PadDef,
+    position: Point,
+    degrees: f64,
+) -> Vec<Copper> {
+    let mut pieces = vec![pad_copper(pad, position, degrees)];
+    pieces.extend(drawn_copper(pad, position, degrees));
+    pieces
+}
+
 /// The copper drawn on one pad of a part placed at `position`, turned
 /// `degrees`, as convex pieces: each point of each piece is placed the way the
 /// corners of the pad's shape are.
