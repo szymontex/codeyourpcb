@@ -1587,7 +1587,7 @@ fn parse_footprint(
                 drill: p.drill,
                 slot: p.slot,
                 layers: p.layers.clone(),
-                mask_margin: None,
+                mask_margin: p.mask_margin,
                 clearance: p.clearance.or(footprint_clearance),
                 drawn: p.drawn.clone(),
                 // "The pad angle in the file is a board frame absolute value. If
