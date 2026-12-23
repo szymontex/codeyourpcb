@@ -1370,6 +1370,30 @@ footprint POLARISED {
 - If `drill` is specified, pad is through-hole (THT)
 - Without `drill`, pad is surface-mount (SMD)
 
+**Drawn copper:**
+- A block after the pad holds copper drawn on it beside the shape it is named
+  by, in the pad's own frame - KiCad's custom pad, a solder jumper's half moon
+  or a land its maker drew:
+
+```cypcb
+footprint JUMPER_HALF {
+    courtyard 4mm x 3mm at 1.5mm, 0mm
+    pad 1 rect at 0mm, 0mm size 0.3mm x 0.3mm {
+        fill 0mm, -0.2mm to 3mm, -0.2mm to 3mm, 0.2mm to 0mm, 0.2mm
+        line 0mm, 0mm to 0mm, 1mm width 0.2mm
+        dot -0.5mm, 0mm radius 0.25mm
+    }
+}
+```
+
+- `fill` is a filled polygon, its corners in order round it, at least three
+- `line` is a line of copper `width` wide along its path, round at its ends and
+  corners, the way a pen draws it
+- `dot` is a filled disc
+- The checker measures every piece, the Gerber files carry it, and a pour of
+  another net keeps its distance from it; `from-kicad` writes a custom pad's
+  primitives here
+
 ## Modules and Interfaces
 
 A module is a circuit block: components, the nets between them, and the pins it

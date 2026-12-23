@@ -690,7 +690,45 @@ module.exports = grammar({
       optional(field('corner', $.corner_spec)),
       optional(field('mask', $.mask_spec)),
       optional(field('clearance', $.pad_clearance_spec)),
+      optional(field('drawn', $.pad_drawn_copper)),
     ),
+
+    // `{ fill ... line ... dot ... }` after a pad is copper drawn on it beside
+    // the shape it is named by, in the pad's own frame: KiCad's custom pad, an
+    // anchor with a solder jumper's half moon or a land its maker drew on it.
+    // `from-kicad` wrote the anchor alone, and the bar of a jumper was gone
+    // from the design without a word.
+    pad_drawn_copper: $ => seq(
+      '{',
+      repeat(choice($.drawn_fill, $.drawn_line, $.drawn_dot)),
+      '}',
+    ),
+
+    // fill 0mm, -0.2mm to 3mm, -0.2mm to 3mm, 0.2mm to 0mm, 0.2mm
+    // At least three corners: two are a line, which has no inside to fill.
+    drawn_fill: $ => seq(
+      'fill',
+      $.drawn_point,
+      'to', $.drawn_point,
+      repeat1(seq('to', $.drawn_point)),
+    ),
+
+    // line 0mm, 0mm to 0mm, 2mm width 0.2mm
+    drawn_line: $ => seq(
+      'line',
+      $.drawn_point,
+      repeat(seq('to', $.drawn_point)),
+      'width', field('width', $.dimension),
+    ),
+
+    // dot -1mm, 0mm radius 0.25mm
+    drawn_dot: $ => seq(
+      'dot',
+      field('centre', $.drawn_point),
+      'radius', field('radius', $.dimension),
+    ),
+
+    drawn_point: $ => seq(field('x', $.dimension), ',', field('y', $.dimension)),
 
     // `drill 0.9mm` is a round hole; `drill 2.4mm x 1.0mm` is a slot, milled
     // along its length rather than drilled. Every USB connector, barrel jack

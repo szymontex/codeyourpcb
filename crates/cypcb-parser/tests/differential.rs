@@ -210,3 +210,68 @@ fn both_readers_keep_a_footprint_named_with_its_library_whole() {
         .collect();
     assert_eq!(names, ["kicad::Package_TO_SOT_SMD:SOT-23-5"]);
 }
+
+#[test]
+fn both_readers_read_the_copper_drawn_on_a_pad() {
+    // No example carries a custom pad, so the corpus cannot tell a reader that
+    // drops the block from one that reads it. `from-kicad` writes one for every
+    // KiCad custom pad: a solder jumper's half moon, a land its maker drew.
+    let source = "footprint JP {\n    \
+                  pad 1 rect at 0mm, 0mm size 0.3mm x 0.3mm {\n        \
+                  fill 0mm, -0.2mm to 3mm, -0.2mm to 3mm, 0.2mm to 0mm, 0.2mm\n        \
+                  line 0mm, 0mm to 0mm, 1mm to 1mm, 1mm width 0.2mm\n        \
+                  dot -0.5mm, 0mm radius 0.25mm\n    }\n    \
+                  pad 2 rect at 2mm, 0mm size 0.3mm x 0.3mm\n}\n";
+    let (expected, actual) = (parse(source), reader::read(source));
+    assert!(expected.errors.is_empty(), "{:?}", expected.errors);
+    assert!(actual.errors.is_empty(), "{:?}", actual.errors);
+    assert_eq!(shape(&expected.value), shape(&actual.value));
+
+    let pads: Vec<Vec<String>> = actual
+        .value
+        .definitions
+        .iter()
+        .filter_map(|definition| match definition {
+            cypcb_parser::Definition::Footprint(fp) => Some(&fp.pads),
+            _ => None,
+        })
+        .flatten()
+        .map(|pad| {
+            pad.drawn
+                .iter()
+                .map(|piece| match piece {
+                    cypcb_parser::ast::DrawnDef::Fill { points, .. } => {
+                        format!("fill {}", points.len())
+                    }
+                    cypcb_parser::ast::DrawnDef::Line { points, width, .. } => {
+                        format!("line {} {}", points.len(), width.value)
+                    }
+                    cypcb_parser::ast::DrawnDef::Dot { centre, radius, .. } => {
+                        format!("dot {} {} {}", centre.0.value, centre.1.value, radius.value)
+                    }
+                })
+                .collect()
+        })
+        .collect();
+    assert_eq!(
+        pads,
+        vec![
+            vec![
+                "fill 4".to_string(),
+                "line 3 0.2".to_string(),
+                "dot -0.5 0 0.25".to_string()
+            ],
+            vec![],
+        ]
+    );
+}
+
+#[test]
+fn both_readers_refuse_a_drawn_fill_of_two_corners() {
+    let source = "footprint JP {\n    \
+                  pad 1 rect at 0mm, 0mm size 0.3mm x 0.3mm {\n        \
+                  fill 0mm, 0mm to 1mm, 0mm\n    }\n}\n";
+    let (expected, actual) = (parse(source), reader::read(source));
+    assert!(!expected.errors.is_empty(), "the grammar took two corners");
+    assert!(!actual.errors.is_empty(), "the reader took two corners");
+}

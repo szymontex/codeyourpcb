@@ -2358,7 +2358,8 @@ fn convert_footprint_def(fp_def: &FootprintDef, copper_layers: u8) -> Footprint 
                     // second opens the mask to the edge of the copper.
                     mask_margin: p.mask_margin.as_ref().map(|m| m.to_nm()),
                     clearance: p.clearance.as_ref().map(|c| c.to_nm()),
-                    drawn: Vec::new(),
+                    // Copper drawn on the pad, in its own frame, as written.
+                    drawn: p.drawn.iter().map(drawn_copper).collect(),
                     layers: if is_tht {
                         // A drilled hole goes through the whole board, so its
                         // copper is on every copper layer the board has - not just
@@ -2487,6 +2488,27 @@ fn calculate_footprint_bounds(pads: &[FootprintPadDef]) -> Rect {
     }
 
     Rect::new(Point::new(min_x, min_y), Point::new(max_x, max_y))
+}
+
+/// A piece of copper drawn on a pad, from the words that wrote it.
+fn drawn_copper(piece: &cypcb_parser::ast::DrawnDef) -> crate::footprint::DrawnCopper {
+    use cypcb_parser::ast::DrawnDef;
+    let at = |(x, y): &(cypcb_parser::ast::Dimension, cypcb_parser::ast::Dimension)| {
+        Point::new(x.to_nm(), y.to_nm())
+    };
+    match piece {
+        DrawnDef::Fill { points, .. } => {
+            crate::footprint::DrawnCopper::Filled(points.iter().map(at).collect())
+        }
+        DrawnDef::Line { points, width, .. } => crate::footprint::DrawnCopper::Stroke {
+            path: points.iter().map(at).collect(),
+            width: width.to_nm(),
+        },
+        DrawnDef::Dot { centre, radius, .. } => crate::footprint::DrawnCopper::Dot {
+            centre: at(centre),
+            radius: radius.to_nm(),
+        },
+    }
 }
 
 #[cfg(test)]

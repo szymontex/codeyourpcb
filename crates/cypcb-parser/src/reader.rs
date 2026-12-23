@@ -20,7 +20,7 @@
 use crate::ast::{
     format_pad_number, AcceptDef, AcceptSubject, AssertDef, AssertExpression, AssertOperand,
     BoardDef, ComparisonOp, ComponentDef, ComponentKind, CoverageSense, Definition, DiffPairDef,
-    Dimension, DimensionDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
+    Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
     ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType, ModuleDef,
     ModuleInstance, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef,
     PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection, PositionExpr,
@@ -1668,6 +1668,15 @@ impl<'a> Reader<'a> {
             None
         };
 
+        // `{ fill ... line ... dot ... }` is copper drawn on the pad beside
+        // the shape it is named by: KiCad's custom pad.
+        let drawn = if self.peek() == Some(&TokenKind::LBrace) {
+            self.bump();
+            self.drawn_copper()?
+        } else {
+            Vec::new()
+        };
+
         Some(PadDef {
             number,
             shape,
@@ -1681,8 +1690,83 @@ impl<'a> Reader<'a> {
             mask_margin,
             clearance,
             rotation,
+            drawn,
             span: Span::new(start, self.behind()),
         })
+    }
+
+    /// The pieces of copper drawn on a pad, up to the closing brace.
+    fn drawn_copper(&mut self) -> Option<Vec<DrawnDef>> {
+        let mut drawn = Vec::new();
+        loop {
+            if self.peek() == Some(&TokenKind::RBrace) {
+                self.bump();
+                return Some(drawn);
+            }
+            let start = self.here();
+            match self.peek_ident() {
+                Some("fill") => {
+                    self.bump();
+                    let points = self.drawn_path()?;
+                    if points.len() < 3 {
+                        self.unexpected("at least three corners for a filled piece");
+                        return None;
+                    }
+                    drawn.push(DrawnDef::Fill {
+                        points,
+                        span: Span::new(start, self.behind()),
+                    });
+                }
+                Some("line") => {
+                    self.bump();
+                    let points = self.drawn_path()?;
+                    if !self.eat_word("width") {
+                        self.unexpected("`width` after the path of a drawn line");
+                        return None;
+                    }
+                    let width = self.dimension()?;
+                    drawn.push(DrawnDef::Line {
+                        points,
+                        width,
+                        span: Span::new(start, self.behind()),
+                    });
+                }
+                Some("dot") => {
+                    self.bump();
+                    let x = self.dimension()?;
+                    self.eat(&TokenKind::Comma);
+                    let y = self.dimension()?;
+                    if !self.eat_word("radius") {
+                        self.unexpected("`radius` after the centre of a drawn dot");
+                        return None;
+                    }
+                    let radius = self.dimension()?;
+                    drawn.push(DrawnDef::Dot {
+                        centre: (x, y),
+                        radius,
+                        span: Span::new(start, self.behind()),
+                    });
+                }
+                _ => {
+                    self.unexpected("`fill`, `line`, `dot` or `}` in the copper drawn on a pad");
+                    return None;
+                }
+            }
+        }
+    }
+
+    /// `X, Y to X, Y ...`: one point, then each one `to` leads to.
+    fn drawn_path(&mut self) -> Option<Vec<(Dimension, Dimension)>> {
+        let mut points = Vec::new();
+        loop {
+            let x = self.dimension()?;
+            self.eat(&TokenKind::Comma);
+            let y = self.dimension()?;
+            points.push((x, y));
+            if !self.eat_word("to") {
+                return Some(points);
+            }
+        }
     }
 
     /// `silk line X1, Y1 to X2, Y2 [width W]` and `silk circle CX, CY radius R [width W]`.
