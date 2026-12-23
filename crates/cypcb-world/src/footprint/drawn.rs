@@ -72,6 +72,110 @@ impl DrawnCopper {
     }
 }
 
+impl DrawnCopper {
+    /// The same copper in as few convex pieces as it allows: a filled polygon
+    /// is its triangles joined again across every shared side where the join
+    /// stays convex, so a nearly round land of a hundred corners is one piece
+    /// rather than ninety-eight. The files and the pour's cut are written from
+    /// these. The checker measures the triangles, which its copper type holds.
+    ///
+    /// Measured 2026-12-23 on `issue5093`, whose 16 drawn lands have 1615
+    /// corners: cut round triangle by triangle, a pour filled in 10.2 s
+    /// against 1.7 s without them, and its copper file grew from 1.4 to 3.6 MB.
+    pub fn convex_parts(&self) -> Vec<ConvexPiece> {
+        match self {
+            DrawnCopper::Filled(corners) => convex_parts(corners)
+                .into_iter()
+                .map(|core| ConvexPiece {
+                    core,
+                    radius: Nm(0),
+                })
+                .collect(),
+            _ => self.convex_pieces(),
+        }
+    }
+}
+
+/// A ring cut into convex parts that cover exactly what it does: its
+/// triangles, joined across each side two of them share wherever the join is
+/// still convex (Hertel and Mehlhorn). Each part runs anticlockwise.
+pub fn convex_parts(ring: &[Point]) -> Vec<Vec<Point>> {
+    let mut parts: Vec<Vec<Point>> = triangles(ring)
+        .into_iter()
+        .map(|t| {
+            let mut part = t.to_vec();
+            if twice_area(&part) < 0 {
+                part.reverse();
+            }
+            part
+        })
+        .collect();
+    // Which triangle each side belongs to, as it runs round that triangle.
+    let mut sides = std::collections::HashMap::new();
+    for (index, part) in parts.iter().enumerate() {
+        for i in 0..3 {
+            sides.insert((part[i], part[(i + 1) % 3]), index);
+        }
+    }
+    let shared: Vec<(Point, Point, usize, usize)> = sides
+        .iter()
+        .filter_map(|(&(u, v), &one)| {
+            let other = *sides.get(&(v, u))?;
+            (one < other).then_some((u, v, one, other))
+        })
+        .collect();
+    let mut shared = shared;
+    shared.sort_by_key(|&(u, v, one, other)| (one, other, u.x.0, u.y.0, v.x.0, v.y.0));
+
+    // Each triangle points at the part it has been joined into.
+    let mut owner: Vec<usize> = (0..parts.len()).collect();
+    fn root(owner: &mut [usize], mut at: usize) -> usize {
+        while owner[at] != at {
+            owner[at] = owner[owner[at]];
+            at = owner[at];
+        }
+        at
+    }
+    for (u, v, one, other) in shared {
+        let (a, b) = (root(&mut owner, one), root(&mut owner, other));
+        if a == b {
+            continue;
+        }
+        if let Some(joined) = join_across(&parts[a], &parts[b], u, v) {
+            parts[a] = joined;
+            parts[b].clear();
+            owner[b] = a;
+        }
+    }
+    parts.retain(|part| !part.is_empty());
+    parts
+}
+
+/// `a` and `b` joined across the side `a` runs from `u` to `v` and `b` back
+/// from `v` to `u`, when what they make is convex.
+fn join_across(a: &[Point], b: &[Point], u: Point, v: Point) -> Option<Vec<Point>> {
+    let (na, nb) = (a.len(), b.len());
+    let i = (0..na).find(|&i| a[i] == u && a[(i + 1) % na] == v)?;
+    let k = (0..nb).find(|&k| b[k] == v && b[(k + 1) % nb] == u)?;
+    // Round `a` from `v` to `u`, then round `b` from past `u` to before `v`.
+    let mut joined: Vec<Point> = (0..na).map(|s| a[(i + 1 + s) % na]).collect();
+    joined.extend((2..nb).map(|s| b[(k + s) % nb]));
+    // A corner the join leaves in a line with its neighbours is no corner.
+    let mut at = 0;
+    while joined.len() > 3 && at < joined.len() {
+        let n = joined.len();
+        if turn(joined[(at + n - 1) % n], joined[at], joined[(at + 1) % n]) == 0 {
+            joined.remove(at);
+        } else {
+            at += 1;
+        }
+    }
+    let n = joined.len();
+    (0..n)
+        .all(|at| turn(joined[(at + n - 1) % n], joined[at], joined[(at + 1) % n]) > 0)
+        .then_some(joined)
+}
+
 /// Twice the signed area of a ring: positive when it runs anticlockwise.
 fn twice_area(ring: &[Point]) -> i128 {
     let n = ring.len();
@@ -171,6 +275,48 @@ mod tests {
 
     fn area_of(triangles: &[[Point; 3]]) -> i128 {
         triangles.iter().map(|t| turn(t[0], t[1], t[2]).abs()).sum()
+    }
+
+    fn area_of_parts(parts: &[Vec<Point>]) -> i128 {
+        parts.iter().map(|part| twice_area(part)).sum()
+    }
+
+    #[test]
+    fn a_convex_ring_is_one_part() {
+        let square = [p(0, 0), p(10, 0), p(10, 10), p(0, 10)];
+        let parts = convex_parts(&square);
+        assert_eq!(parts.len(), 1, "{parts:?}");
+        assert_eq!(parts[0].len(), 4);
+        assert_eq!(area_of_parts(&parts), twice_area(&square));
+        // A hundred corners on a circle, drawn clockwise.
+        let round: Vec<Point> = (0..100)
+            .map(|i| {
+                crate::components::place_pad(
+                    Point::ORIGIN,
+                    p(1_000_000, 0),
+                    crate::components::Rotation(-i * 3_600),
+                )
+            })
+            .collect();
+        let parts = convex_parts(&round);
+        assert_eq!(parts.len(), 1, "{parts:?}");
+        assert_eq!(parts[0].len(), 100);
+        assert_eq!(area_of_parts(&parts), twice_area(&round).abs());
+    }
+
+    #[test]
+    fn a_hollowed_corner_is_two_convex_parts_and_not_the_hollow() {
+        let l = [p(0, 0), p(20, 0), p(20, 10), p(10, 10), p(10, 20), p(0, 20)];
+        for start in 0..l.len() {
+            let ring: Vec<Point> = l[start..].iter().chain(&l[..start]).copied().collect();
+            let parts = convex_parts(&ring);
+            assert_eq!(parts.len(), 2, "from {start}: {parts:?}");
+            assert_eq!(area_of_parts(&parts), twice_area(&l), "from {start}");
+            for part in &parts {
+                let n = part.len();
+                assert!((0..n).all(|i| turn(part[i], part[(i + 1) % n], part[(i + 2) % n]) > 0));
+            }
+        }
     }
 
     #[test]

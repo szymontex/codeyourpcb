@@ -470,3 +470,19 @@ fn the_paste_shrinks_a_stroke_s_width_with_it() {
     paste.assert_clear(10.25, 10.37);
     paste.assert_clear(10.25, 10.5);
 }
+
+#[test]
+fn a_round_drawn_land_is_written_as_one_region() {
+    // 64 corners on a circle of 0.5mm: cut into triangles it was 62 regions.
+    let round: Vec<Point> = (0..64)
+        .map(|i| {
+            let a = f64::from(i) * std::f64::consts::TAU / 64.0;
+            at(1.0 + 0.5 * a.cos(), 0.5 * a.sin())
+        })
+        .collect();
+    let copper = Part::with(vec![DrawnCopper::Filled(round)]).copper();
+    assert_eq!(copper.text.matches("G36*").count(), 1, "{}", copper.text);
+    copper.assert_dark(11.0, 10.0);
+    copper.assert_dark(11.45, 10.0);
+    copper.assert_clear(11.55, 10.0);
+}

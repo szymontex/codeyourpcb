@@ -310,7 +310,7 @@ fn export_mask_openings(
             output.push_str(&format!("X{}Y{}D03*\n", x, y));
 
             // The copper drawn on a custom pad opens by the same margin.
-            let drawn = pad.placed_drawn(position.0, rotation.to_degrees());
+            let drawn = pad.placed_drawn_parts(position.0, rotation.to_degrees());
             crate::gerber::drawn::emit_drawn(&drawn, expansion, apertures, output, format);
         }
     }
@@ -370,7 +370,7 @@ fn export_paste_openings(
 
             // The copper drawn on a custom pad is printed with it, shrunk
             // toward the pad's middle by the ratio its anchor is.
-            let drawn = pad.placed_drawn(position.0, rotation.to_degrees());
+            let drawn = pad.placed_drawn_parts(position.0, rotation.to_degrees());
             let drawn =
                 crate::gerber::drawn::shrunk(drawn, abs_pos, 1.0 - config.paste_reduction.max(0.0));
             crate::gerber::drawn::emit_drawn(&drawn, Nm(0), apertures, output, format);

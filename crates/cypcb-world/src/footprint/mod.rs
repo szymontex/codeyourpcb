@@ -69,7 +69,7 @@ pub mod mounting;
 mod smd;
 mod tht;
 
-pub use drawn::{triangles, ConvexPiece, DrawnCopper};
+pub use drawn::{convex_parts, triangles, ConvexPiece, DrawnCopper};
 pub use library::{
     base_name, bottom_name, mirrored_to_bottom, Footprint, FootprintLibrary, PadDef, PadOutline,
     PlacementOrigin, SilkShape, IPC_COURTYARD_EXCESS,

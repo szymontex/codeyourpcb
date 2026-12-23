@@ -1269,7 +1269,7 @@ fn copper_in_the_way(
                 foreign
                     .lands
                     .extend(
-                        pad.placed_drawn(position, degrees)
+                        pad.placed_drawn_parts(position, degrees)
                             .into_iter()
                             .map(|piece| Land {
                                 corners: piece.core,

@@ -210,7 +210,7 @@ fn export_pads(
             output.push_str(&format!("X{}Y{}D03*\n", x, y));
 
             // The copper drawn on a custom pad, beside its anchor.
-            let drawn = pad.placed_drawn(position.0, rotation.to_degrees());
+            let drawn = pad.placed_drawn_parts(position.0, rotation.to_degrees());
             crate::gerber::drawn::emit_drawn(&drawn, Nm(0), apertures, output, format);
         }
     }

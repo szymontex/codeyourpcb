@@ -189,6 +189,22 @@ impl PadDef {
     /// Empty for nearly every pad. The checker, the index and the router all
     /// place drawn copper through here.
     pub fn placed_drawn(&self, position: Point, degrees: f64) -> Vec<super::ConvexPiece> {
+        self.placed(position, degrees, super::DrawnCopper::convex_pieces)
+    }
+
+    /// The same copper in as few convex pieces as it allows
+    /// ([`super::DrawnCopper::convex_parts`]): what the files and the pour's
+    /// cut are written from.
+    pub fn placed_drawn_parts(&self, position: Point, degrees: f64) -> Vec<super::ConvexPiece> {
+        self.placed(position, degrees, super::DrawnCopper::convex_parts)
+    }
+
+    fn placed(
+        &self,
+        position: Point,
+        degrees: f64,
+        pieces: fn(&super::DrawnCopper) -> Vec<super::ConvexPiece>,
+    ) -> Vec<super::ConvexPiece> {
         if self.drawn.is_empty() {
             return Vec::new();
         }
@@ -197,7 +213,7 @@ impl PadDef {
         let turn = Rotation(rotation.0 + self.rotation.0);
         self.drawn
             .iter()
-            .flat_map(super::DrawnCopper::convex_pieces)
+            .flat_map(pieces)
             .map(|piece| super::ConvexPiece {
                 core: piece
                     .core
