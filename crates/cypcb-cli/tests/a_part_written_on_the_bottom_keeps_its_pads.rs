@@ -21,7 +21,7 @@ board b {
 }
 
 footprint F {
-    courtyard 6mm x 6mm
+    courtyard 8mm x 6mm
     pad 1 rect at 1mm, 0.5mm size 0.6mm x 0.4mm mask 0.3mm
     pad 2 oblong at -2mm, 0mm size 2.4mm x 1.4mm drill 1.6mm x 0.8mm
 }
