@@ -50,6 +50,7 @@ fn mask_of(margin: Option<Nm>) -> String {
                 slot: None,
                 layers: vec![Layer::TopCopper, Layer::TopMask],
                 mask_margin: margin,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

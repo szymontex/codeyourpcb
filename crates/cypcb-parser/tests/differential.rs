@@ -366,6 +366,51 @@ fn both_readers_read_the_boards_mask_margin() {
 }
 
 #[test]
+fn both_readers_read_paste_on_a_board_and_on_a_pad() {
+    // `from-kicad` writes them from a KiCad board's `pad_to_paste_clearance`
+    // and a pad's `solder_paste_margin`.
+    type Paste = (Option<i64>, Option<f64>);
+    for (source, board, pad) in [
+        (
+            "board b {\n    size 10mm x 10mm\n    paste -0.05mm -10%\n}\n\nfootprint F {\n    pad 1 rect at 0mm, 0mm size 1mm x 2mm paste -20%\n}\n",
+            (Some(-50_000), Some(-10.0)),
+            (None, Some(-20.0)),
+        ),
+        (
+            "board b {\n    size 10mm x 10mm\n    paste -2.5%\n}\n\nfootprint F {\n    pad 1 rect at 0mm, 0mm size 1mm x 2mm paste 0.1mm\n}\n",
+            (None, Some(-2.5)),
+            (Some(100_000), None),
+        ),
+        (
+            "board b {\n    size 10mm x 10mm\n}\n\nfootprint F {\n    pad 1 rect at 0mm, 0mm size 1mm x 2mm\n}\n",
+            (None, None),
+            (None, None),
+        ),
+    ] {
+        let (expected, actual) = (parse(source), reader::read(source));
+        assert!(expected.errors.is_empty(), "{:?}", expected.errors);
+        assert!(actual.errors.is_empty(), "{:?}", actual.errors);
+        let figures = |spec: &cypcb_parser::ast::PasteSpec| -> Paste {
+            (spec.margin.as_ref().map(|m| m.to_nm().0), spec.percent)
+        };
+        let paste = |file: &cypcb_parser::ast::SourceFile| -> Vec<Paste> {
+            file.definitions
+                .iter()
+                .flat_map(|definition| match definition {
+                    cypcb_parser::Definition::Board(board) => vec![figures(&board.paste)],
+                    cypcb_parser::Definition::Footprint(footprint) => {
+                        footprint.pads.iter().map(|pad| figures(&pad.paste)).collect()
+                    }
+                    _ => Vec::new(),
+                })
+                .collect()
+        };
+        assert_eq!(paste(&actual.value), vec![board, pad], "{source}");
+        assert_eq!(paste(&expected.value), vec![board, pad], "{source}");
+    }
+}
+
+#[test]
 fn both_readers_read_words_in_copper() {
     // `from-kicad` writes one for every KiCad text on a copper layer.
     let source =

@@ -252,6 +252,8 @@ pub struct BoardDef {
     ///
     /// `None` is a board that did not say, and the fabricator's table decides.
     pub mask: Option<Dimension>,
+    /// How far paste opens past every pad that states none: `paste -0.05mm`.
+    pub paste: PasteSpec,
     /// Span covering the entire board definition.
     pub span: Span,
 }
@@ -882,6 +884,22 @@ impl std::fmt::Display for StringLit {
     }
 }
 
+/// How far a solder paste opening runs past a pad's copper: `paste -0.05mm`,
+/// `paste -10%` or `paste -0.05mm -10%`.
+///
+/// The distance moves every edge; the share moves each edge by that share of
+/// its own side. A pad states it for itself, a board for every pad that states
+/// none. KiCad keeps it as `solder_paste_margin` and
+/// `solder_paste_margin_ratio` on a pad or footprint and as
+/// `pad_to_paste_clearance` and `pad_to_paste_clearance_ratio` on a board.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+pub struct PasteSpec {
+    /// The distance, when stated.
+    pub margin: Option<Dimension>,
+    /// The share of each side in percent, when stated.
+    pub percent: Option<f64>,
+}
+
 /// A dimension value with unit: `30mm`, `100mil`, `1in`.
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Dimension {
@@ -1043,6 +1061,9 @@ pub struct PadDef {
     /// importer has read it since 2026-08-31; without this the figure survived
     /// an import and not a save.
     pub mask_margin: Option<Dimension>,
+    /// How far this pad's paste opening runs past its copper, as far as the
+    /// pad states: `paste -0.05mm -10%`. Nothing stated is the ordinary case.
+    pub paste: PasteSpec,
     /// How far other copper keeps from this pad, when the pad asks for its own
     /// figure instead of its net's.
     ///
@@ -1874,6 +1895,7 @@ mod tests {
                 fab: None,
                 teardrops: None,
                 mask: None,
+                paste: PasteSpec::default(),
                 span: Span::new(0, 50),
             })],
             span: Span::new(0, 100),

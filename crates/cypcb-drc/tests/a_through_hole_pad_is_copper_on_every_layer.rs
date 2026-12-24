@@ -50,6 +50,7 @@ fn pad(through_hole: bool) -> PadDef {
             vec![Layer::TopCopper, Layer::TopMask]
         },
         mask_margin: None,
+        paste: Default::default(),
         clearance: None,
         drawn: Vec::new(),
         rotation: Rotation::ZERO,

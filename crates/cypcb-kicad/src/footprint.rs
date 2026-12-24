@@ -305,6 +305,7 @@ fn read_pad(pad: &Sexp) -> Result<Option<PadDef>, KicadImportError> {
         slot: parsed.slot,
         layers: parsed.layers,
         mask_margin: parsed.mask_margin,
+        paste: Default::default(),
         clearance: parsed.clearance,
         drawn: parsed.drawn,
         // A footprint file has no part around it: the angle it states is the

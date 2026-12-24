@@ -223,6 +223,25 @@ impl BoardWorld {
             .map(|margin| margin.0)
     }
 
+    /// Say how far paste opens past every pad that, with its part, does not
+    /// state its own. Returns false when there is no board to attach it to.
+    pub fn set_paste_margin(&mut self, margin: crate::components::PasteMargin) -> bool {
+        let Some(entity) = self.board_entity else {
+            return false;
+        };
+        self.world.entity_mut(entity).insert(margin);
+        true
+    }
+
+    /// How far paste opens past a pad that states nothing, as far as the
+    /// board said; nothing stated when it said nothing.
+    pub fn paste_margin(&self) -> crate::components::PasteMargin {
+        self.board_entity
+            .and_then(|entity| self.world.get::<crate::components::PasteMargin>(entity))
+            .copied()
+            .unwrap_or_default()
+    }
+
     /// The teardrops the design asked for, if it asked.
     pub fn teardrops(&self) -> Option<crate::components::Teardrops> {
         self.board_entity

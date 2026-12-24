@@ -172,6 +172,7 @@ module.exports = grammar({
       $.fab_property,
       $.teardrops_property,
       $.board_mask_property,
+      $.paste_spec,
     ),
 
     // mask 0mm
@@ -711,6 +712,7 @@ module.exports = grammar({
       optional(field('corner', $.corner_spec)),
       optional(field('mask', $.mask_spec)),
       optional(field('clearance', $.pad_clearance_spec)),
+      optional(field('paste', $.paste_spec)),
       optional(field('on', $.pad_layers)),
       optional(field('drawn', $.pad_drawn_copper)),
     ),
@@ -788,6 +790,22 @@ module.exports = grammar({
     // hand-soldered joint has to wet - and 124 of the 2623 pads in this
     // repository's KiCad files ask for one.
     mask_spec: $ => seq('mask', field('margin', $.dimension)),
+
+    // `paste -0.05mm`, `paste -10%` or `paste -0.05mm -10%` is how far a solder
+    // paste opening runs past a pad's copper: a distance every edge moves, a
+    // share of its own side each edge moves, or both. On a pad it is the
+    // pad's own; in the board block it is for every pad that states none.
+    // KiCad writes `solder_paste_margin` and `solder_paste_margin_ratio` on a
+    // pad or footprint, and `pad_to_paste_clearance` on a board.
+    paste_spec: $ => seq(
+      'paste',
+      choice(
+        seq(field('margin', $.dimension), optional(field('share', $.paste_share))),
+        field('share', $.paste_share),
+      ),
+    ),
+
+    paste_share: $ => seq(optional(field('sign', '-')), field('value', $.number), '%'),
 
     // `clearance 0.25mm` is how far other copper keeps from this pad, when the
     // pad asks for its own figure instead of its net's. KiCad writes

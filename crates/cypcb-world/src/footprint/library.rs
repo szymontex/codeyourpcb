@@ -31,6 +31,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::TopPaste, Layer::TopMask],
 ///     mask_margin: None,
+///     paste: Default::default(),
 ///     clearance: None,
 ///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
@@ -47,6 +48,7 @@ use crate::components::{place_pad, rotate_about_origin, Layer, PadShape, Rotatio
 ///     slot: None,
 ///     layers: vec![Layer::TopCopper, Layer::BottomCopper],
 ///     mask_margin: None,
+///     paste: Default::default(),
 ///     clearance: None,
 ///     drawn: Vec::new(),
 ///     rotation: Rotation::ZERO,
@@ -99,6 +101,11 @@ pub struct PadDef {
     /// `viewer/svg-pcb/kicad-components`. Dropped until now, so those pads
     /// were exported with the board's figure instead of their own.
     pub mask_margin: Option<Nm>,
+    /// How far the solder paste opening runs past this pad's copper, as far
+    /// as the pad, or its part for it, states; see
+    /// [`PasteMargin`](crate::components::PasteMargin). Nothing stated is the
+    /// ordinary case, and the board's figure or the fabricator's decides.
+    pub paste: crate::components::PasteMargin,
     /// How far other copper has to keep from this pad, when the pad or its
     /// footprint states its own figure.
     ///
@@ -1114,6 +1121,7 @@ pub fn mirrored_to_bottom(footprint: &Footprint) -> Footprint {
                 slot: pad.slot,
                 layers: pad.layers.iter().map(|layer| flip(*layer)).collect(),
                 mask_margin: pad.mask_margin,
+                paste: Default::default(),
                 // What other copper keeps from the pad does not change with
                 // the side it is on.
                 clearance: pad.clearance,
@@ -1386,6 +1394,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper],
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,
@@ -1403,6 +1412,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,
@@ -1491,6 +1501,7 @@ mod tests {
             slot: None,
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation,

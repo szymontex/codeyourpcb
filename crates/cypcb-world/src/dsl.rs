@@ -56,6 +56,18 @@ fn contiguous_runs(
 ///
 /// Six decimal places is 1nm resolution, which guarantees nm -> mm string ->
 /// parse -> nm returns the value it started with.
+/// ` -0.05mm`, ` -10%` or ` -0.05mm -10%`: what follows `paste`.
+fn paste_words(paste: crate::components::PasteMargin) -> String {
+    let mut words = String::new();
+    if let Some(margin) = paste.margin {
+        words.push_str(&format!(" {}mm", format_mm(margin.0 as f64 / 1e6)));
+    }
+    if let Some(ppm) = paste.ratio_ppm {
+        words.push_str(&format!(" {}%", ppm as f64 / 10_000.0));
+    }
+    words
+}
+
 fn format_mm(mm: f64) -> String {
     format!("{:.6}", mm)
 }
@@ -1473,6 +1485,7 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     // What the board asked for where its tracks meet its pads.
     let teardrops: Option<crate::components::Teardrops> = world.teardrops();
     let mask_margin = world.mask_margin();
+    let paste = world.paste_margin();
 
     // The layers a fabricator is expected to press together, likewise carried
     // straight back out. This block was read, checked against the layer count
@@ -1528,6 +1541,9 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
     }
     if let Some(margin) = mask_margin {
         let _ = writeln!(out, "    mask {}mm", format_mm(margin.to_mm()));
+    }
+    if paste.is_stated() {
+        let _ = writeln!(out, "    paste{}", paste_words(paste));
     }
     let _ = writeln!(out, "}}");
 
@@ -1728,6 +1744,10 @@ pub fn board_as_dsl_reporting(world: &mut BoardWorld) -> WrittenBoard {
             // checked against its nets instead.
             if let Some(clearance) = pad.clearance {
                 let _ = write!(out, " clearance {}mm", format_mm(clearance.0 as f64 / 1e6));
+            }
+            // The paste the pad asks for, its part's included.
+            if pad.paste.is_stated() {
+                let _ = write!(out, " paste{}", paste_words(pad.paste));
             }
             // What the pad is on, when it is not what its kind is on. Dropped
             // here, a KiCad test point came back pasted, a stencil window came

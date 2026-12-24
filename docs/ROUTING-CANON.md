@@ -503,7 +503,7 @@ crates/cypcb-drc/src/rules/pad_entry.rs` answers 31: 29 at `4ff318c`, 30 with th
 second is closed; the others stand.**
 
 First, nothing declares one. `git ls-files ':(glob)examples/*.cypcb' | wc -l`
-gives 37 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
+gives 38 and `git grep -l teardrop -- ':(glob)examples/*.cypcb' | wc -l` gives 1,
 and that one is
 `examples/teardrops.cypcb`, the file that exists to document the property. A
 rule reading `world.teardrops()` would find it unset on 32 boards out of 33.
@@ -1163,7 +1163,7 @@ the pour is present on both sides and nothing foreign is in the way on either
 outer layer. The via itself is fixed at a 0.3 mm hole in a 0.6 mm pad with
 0.3 mm clearance (`StitchSpec::at`, `crates/cypcb-world/src/stitch.rs:32-42`).
 Generated vias are marked `Stitched` so the writer does not emit them back as
-hand-placed copper (`crates/cypcb-world/src/dsl.rs:573`).
+hand-placed copper (`crates/cypcb-world/src/dsl.rs:585`).
 
 *The finding.* Because the generator drops every grid point that is blocked,
 **the declared pitch is not the spacing the board gets.** Where routing is

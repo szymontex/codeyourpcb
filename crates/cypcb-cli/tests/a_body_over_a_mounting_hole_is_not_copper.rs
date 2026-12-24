@@ -49,6 +49,7 @@ fn board_with_hole_and_part(pad_gap_mm: f64, body_half_mm: f64) -> BoardWorld {
                 // No copper layer at all is what makes a hole unplated.
                 layers: Vec::new(),
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,
@@ -77,6 +78,7 @@ fn board_with_hole_and_part(pad_gap_mm: f64, body_half_mm: f64) -> BoardWorld {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

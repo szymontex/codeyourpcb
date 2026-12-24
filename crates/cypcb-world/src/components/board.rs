@@ -49,6 +49,50 @@ pub struct Fab(pub String);
 #[derive(Component, Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub struct MaskMargin(pub cypcb_core::Nm);
 
+/// How far a solder paste opening runs past a pad's copper: a distance, and a
+/// share of the pad's own size along each side. Either can be stated or not.
+///
+/// KiCad writes `(solder_paste_margin -0.05)` and
+/// `(solder_paste_margin_ratio -0.1)` on a pad or on a footprint for each of
+/// its pads that states none, and `pad_to_paste_clearance` and
+/// `pad_to_paste_clearance_ratio` in a board's setup for every pad that states
+/// none. The two are taken apart: the distance from the pad, else its part,
+/// else the board, and the share the same way. Measured with `kicad-cli`
+/// 10.0.6, each side of the opening is that side plus twice the distance plus
+/// twice the share of that side, and an opening that comes to nothing is left
+/// out.
+#[derive(Component, Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub struct PasteMargin {
+    /// The distance each edge moves, when stated; negative draws it in.
+    pub margin: Option<cypcb_core::Nm>,
+    /// The share of a side each edge moves by, in millionths, when stated.
+    pub ratio_ppm: Option<i32>,
+}
+
+impl PasteMargin {
+    /// Whether anything is stated.
+    pub fn is_stated(&self) -> bool {
+        self.margin.is_some() || self.ratio_ppm.is_some()
+    }
+
+    /// Each figure from here, else from `outer`: a pad's own over its part's,
+    /// a part's over the board's.
+    pub fn or(self, outer: PasteMargin) -> PasteMargin {
+        PasteMargin {
+            margin: self.margin.or(outer.margin),
+            ratio_ppm: self.ratio_ppm.or(outer.ratio_ppm),
+        }
+    }
+
+    /// How far each edge of a side `side` long moves.
+    pub fn grow(&self, side: cypcb_core::Nm) -> cypcb_core::Nm {
+        let share = self
+            .ratio_ppm
+            .map_or(0, |ppm| (side.0 as i128 * ppm as i128 / 1_000_000) as i64);
+        cypcb_core::Nm(self.margin.map_or(0, |m| m.0) + share)
+    }
+}
+
 /// The board asked for teardrops, and at what ratios: `teardrops`.
 ///
 /// A track meeting a pad at a right angle is where copper tears when a board

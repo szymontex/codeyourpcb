@@ -36,11 +36,11 @@ use crate::ast::{
     Definition, DiffPairDef, Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef,
     HatchDef, Identifier, ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef,
     LayerType, ModuleDef, ModuleInstance, NeckDef, NetAssignment, NetClassDef, NetConstraints,
-    NetDef, OutlineDef, PadDef, PadLayers, PadShape, PadsJoin, PhysicalValue, PinDeclaration,
-    PinId, PinRef, PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty,
-    SourceFile, Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty,
-    TextDef, Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia,
-    ZoneDef, ZoneKind,
+    NetDef, OutlineDef, PadDef, PadLayers, PadShape, PadsJoin, PasteSpec, PhysicalValue,
+    PinDeclaration, PinId, PinRef, PortConnection, PositionExpr, PourFillDef, RotationExpr,
+    SilkDef, SizeProperty, SourceFile, Span, StackupDef, StackupLayer, StackupSheetDef, StringLit,
+    TeardropsProperty, TextDef, Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective,
+    TracePath, TraceVia, ZoneDef, ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::node_kinds;
@@ -285,6 +285,7 @@ impl CypcbParser {
         let mut fab = None;
         let mut teardrops = None;
         let mut mask = None;
+        let mut paste = PasteSpec::default();
 
         let mut cursor = node.walk();
         for child in node.children(&mut cursor) {
@@ -315,6 +316,7 @@ impl CypcbParser {
                         mask = get_child_by_field(&prop, "margin")
                             .and_then(|n| self.convert_dimension(source, &n, errors));
                     }
+                    "paste_spec" => paste = self.convert_paste_spec(source, &prop, errors),
                     node_kinds::FAB_PROPERTY => {
                         if let Some(name_node) = get_child_by_field(&prop, "name") {
                             fab = Some(Identifier::new(
@@ -336,6 +338,7 @@ impl CypcbParser {
             fab,
             teardrops,
             mask,
+            paste,
             span: span_of(node),
         })
     }
@@ -1269,6 +1272,12 @@ impl CypcbParser {
             None => None,
         };
 
+        // `paste -0.05mm -10%`, the same field the hand reader takes.
+        let paste = match get_child_by_field(node, "paste") {
+            Some(spec) => self.convert_paste_spec(source, &spec, errors),
+            None => PasteSpec::default(),
+        };
+
         // `rotate 90`, the same field the hand reader takes: the pad's turn
         // inside its footprint.
         let rotation = get_child_by_field(node, "rotation")
@@ -1299,11 +1308,30 @@ impl CypcbParser {
             corner_ratio,
             on,
             mask_margin,
+            paste,
             clearance,
             rotation,
             drawn,
             span: span_of(node),
         })
+    }
+
+    /// `paste -0.05mm -10%`: the distance and the share it states.
+    fn convert_paste_spec(
+        &self,
+        source: &str,
+        node: &Node,
+        errors: &mut Vec<ParseError>,
+    ) -> PasteSpec {
+        let margin = get_child_by_field(node, "margin")
+            .and_then(|n| self.convert_dimension(source, &n, errors));
+        let percent = get_child_by_field(node, "share").and_then(|share| {
+            let value = get_child_by_field(&share, "value")
+                .and_then(|n| node_text(source, &n).parse::<f64>().ok())?;
+            let negative = get_child_by_field(&share, "sign").is_some();
+            Some(if negative { -value } else { value })
+        });
+        PasteSpec { margin, percent }
     }
 
     /// The kinds of layer an `on` list names, each once.

@@ -388,6 +388,10 @@ const TYPES: &[(&str, Carried)] = &[
         "cypcb_world::components::board::MaskMargin",
         Carried::Written,
     ),
+    (
+        "cypcb_world::components::board::PasteMargin",
+        Carried::Written,
+    ),
     ("cypcb_world::components::board::Stackup", Carried::Written),
     (
         "cypcb_world::components::board::Teardrops",

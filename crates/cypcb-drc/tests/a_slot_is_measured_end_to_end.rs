@@ -59,6 +59,7 @@ fn board_with_slots(positions: &[(f64, f64)]) -> BoardWorld {
                     cypcb_world::components::Layer::BottomCopper,
                 ],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

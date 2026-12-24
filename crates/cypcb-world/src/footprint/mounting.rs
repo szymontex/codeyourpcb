@@ -51,6 +51,7 @@ fn mounting_hole(name: &str, screw: &str, drill: Nm) -> Footprint {
             // file splits on it, and the router blocks the hole because of it.
             layers: Vec::new(),
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,

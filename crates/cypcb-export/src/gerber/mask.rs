@@ -349,6 +349,7 @@ fn export_paste_openings(
     format: &CoordinateFormat,
     config: &MaskPasteConfig,
 ) -> Result<(), ExportError> {
+    let board_paste = world.paste_margin();
     // Query all components with position and footprint
     for (position, footprint_ref, rotation) in
         in_build_order::<(&Position, &FootprintRef, &Rotation)>(world.ecs_mut())
@@ -376,8 +377,26 @@ fn export_paste_openings(
             let abs_pos = outline.centre;
             let base_shape = aperture_for_pad(&outline);
 
-            // Apply paste reduction
-            let reduced_shape = apply_reduction(base_shape, config.paste_reduction);
+            // What the pad, its part or the board states decides the opening;
+            // the fabricator's reduction stands only where none of them says
+            // anything. An opening that comes to nothing is left out, as
+            // `kicad-cli` leaves it. A pad with paste and no copper is a
+            // stencil window drawn at the size it is meant to print, and
+            // `kicad-cli` 10.0.6 opens it at that size whatever the pad, its
+            // part or the board states.
+            let paste = if pad.copper_mask() == 0 {
+                cypcb_world::components::PasteMargin::default()
+            } else {
+                pad.paste.or(board_paste)
+            };
+            let reduced_shape = if paste.is_stated() {
+                match apply_paste(base_shape, paste) {
+                    Some(shape) => shape,
+                    None => continue,
+                }
+            } else {
+                apply_reduction(base_shape, config.paste_reduction)
+            };
 
             let dcode = apertures.get_or_create(reduced_shape);
 
@@ -456,6 +475,72 @@ fn apply_expansion(shape: ApertureShape, expansion: Nm) -> ApertureShape {
             millideg,
         },
     }
+}
+
+/// The paste opening a pad stating `paste` asks for: each side grows by twice
+/// what [`PasteMargin::grow`] gives for it, the pad's own sides whatever way it
+/// is turned. `None` when a side comes to nothing.
+///
+/// [`PasteMargin::grow`]: cypcb_world::components::PasteMargin::grow
+fn apply_paste(
+    shape: ApertureShape,
+    paste: cypcb_world::components::PasteMargin,
+) -> Option<ApertureShape> {
+    let side = |length: i64| {
+        let grown = length + 2 * paste.grow(Nm(length)).0;
+        (grown > 0).then_some(grown)
+    };
+    Some(match shape {
+        ApertureShape::Circle { diameter } => ApertureShape::Circle {
+            diameter: side(diameter)?,
+        },
+        ApertureShape::Rectangle { width, height } => ApertureShape::Rectangle {
+            width: side(width)?,
+            height: side(height)?,
+        },
+        ApertureShape::Oblong { width, height } => ApertureShape::Oblong {
+            width: side(width)?,
+            height: side(height)?,
+        },
+        ApertureShape::RoundRect {
+            width,
+            height,
+            corner_ratio,
+        } => ApertureShape::RoundRect {
+            width: side(width)?,
+            height: side(height)?,
+            corner_ratio,
+        },
+        ApertureShape::TurnedRect {
+            width,
+            height,
+            millideg,
+        } => ApertureShape::TurnedRect {
+            width: side(width)?,
+            height: side(height)?,
+            millideg,
+        },
+        ApertureShape::TurnedRoundRect {
+            width,
+            height,
+            corner_ratio,
+            millideg,
+        } => ApertureShape::TurnedRoundRect {
+            width: side(width)?,
+            height: side(height)?,
+            corner_ratio,
+            millideg,
+        },
+        ApertureShape::TurnedOblong {
+            width,
+            height,
+            millideg,
+        } => ApertureShape::TurnedOblong {
+            width: side(width)?,
+            height: side(height)?,
+            millideg,
+        },
+    })
 }
 
 /// Apply reduction to an aperture shape (for paste stencils).
@@ -600,6 +685,7 @@ mod tests {
                 slot: None,
                 layers: vec![Layer::TopCopper, Layer::TopMask],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,
@@ -662,6 +748,7 @@ mod tests {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

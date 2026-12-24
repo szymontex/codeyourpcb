@@ -34,8 +34,8 @@ use cypcb_world::components::zone::{
     Zone, ZoneOutline,
 };
 use cypcb_world::components::{
-    ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape, Side,
-    StackupSheet,
+    ArcRun, BoardCutouts, BoardOutline, CurveSet, EdgeConnector, EdgeCurves, Layer, PadShape,
+    PasteMargin, Side, StackupSheet,
 };
 use cypcb_world::footprint::{DrawnCopper, Footprint, FootprintLibrary, PadDef, PlacementOrigin};
 use cypcb_world::{
@@ -424,6 +424,7 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
     // been given.
     let (stackup, stackup_refusals) = extract_stackup(elements);
     let mask_margin = extract_mask_margin(elements);
+    let paste_margin = extract_paste_margin(elements);
 
     // 4. Extract board outline from Edge.Cuts
     //
@@ -517,6 +518,9 @@ pub fn parse_kicad_pcb_str(content: &str) -> Result<KicadPcbParseResult, KicadPc
         }
         if let Some(margin) = mask_margin {
             world.set_mask_margin(cypcb_world::components::MaskMargin(margin));
+        }
+        if paste_margin.is_stated() {
+            world.set_paste_margin(paste_margin);
         }
     }
 
@@ -1063,6 +1067,34 @@ fn extract_mask_margin(elements: &[Sexp]) -> Option<Nm> {
         .map(Nm::from_mm)
 }
 
+/// How far paste opens past every pad that, with its part, states none:
+/// `(setup (pad_to_paste_clearance -0.05) (pad_to_paste_clearance_ratio -0.1))`.
+fn extract_paste_margin(elements: &[Sexp]) -> PasteMargin {
+    let figure = |word: &str| {
+        elements
+            .iter()
+            .filter(|elem| list_name(elem).as_deref() == Some("setup"))
+            .filter_map(|setup| setup.list().ok())
+            .flat_map(|list| list.iter())
+            .find(|elem| list_name(elem).as_deref() == Some(word))
+            .and_then(stated_figure)
+    };
+    PasteMargin {
+        margin: figure("pad_to_paste_clearance").map(Nm::from_mm),
+        ratio_ppm: figure("pad_to_paste_clearance_ratio").map(ppm),
+    }
+}
+
+/// The number a `(word number)` list states.
+fn stated_figure(element: &Sexp) -> Option<f64> {
+    element.list().ok()?.get(1).and_then(get_f64)
+}
+
+/// A share as millionths, the way [`PasteMargin`] keeps it.
+fn ppm(share: f64) -> i32 {
+    (share * 1_000_000.0).round() as i32
+}
+
 fn extract_stackup(elements: &[Sexp]) -> (Option<Stackup>, Vec<String>) {
     let mut refusals = Vec::new();
     let node = elements
@@ -1528,6 +1560,10 @@ fn parse_footprint(
     // figure wins over it and it wins over the board's, as `kicad-cli` opens
     // them. 92 footprints on 4 of KiCad's 132 test boards state one.
     let mut footprint_mask_margin: Option<Nm> = None;
+    // How far paste opens past those of its pads that do not say it
+    // themselves; see [`PasteMargin`]. 155 footprints on the KiCad test
+    // boards state one.
+    let mut footprint_paste = PasteMargin::default();
 
     let children = if elements.is_empty() {
         &[][..]
@@ -1590,6 +1626,12 @@ fn parse_footprint(
                         .ok()
                         .and_then(|list| list.get(1).and_then(get_f64))
                         .map(Nm::from_mm);
+                }
+                "solder_paste_margin" => {
+                    footprint_paste.margin = stated_figure(child).map(Nm::from_mm);
+                }
+                "solder_paste_margin_ratio" | "solder_paste_ratio" => {
+                    footprint_paste.ratio_ppm = stated_figure(child).map(ppm);
                 }
                 "pad" => {
                     if let Ok(list) = child.list() {
@@ -1656,6 +1698,7 @@ fn parse_footprint(
                 slot: p.slot,
                 layers: p.layers.clone(),
                 mask_margin: p.mask_margin.or(footprint_mask_margin),
+                paste: p.paste.or(footprint_paste),
                 clearance: p.clearance.or(footprint_clearance),
                 drawn: p.drawn.clone(),
                 // "The pad angle in the file is a board frame absolute value. If
@@ -1812,6 +1855,7 @@ pub(crate) struct ParsedPad {
     pub(crate) net_id: Option<NetId>,
     /// The mask opening this pad asks for, when it asks for its own.
     pub(crate) mask_margin: Option<Nm>,
+    pub(crate) paste: PasteMargin,
     /// What other copper keeps from this pad, when the pad states its own
     /// `(clearance)`. A footprint's figure is given to the pads that state none
     /// where the footprint is read.
@@ -2138,6 +2182,7 @@ pub(crate) fn parse_pad(
     let mut layers: Vec<Layer> = Vec::new();
     let mut net_id: Option<NetId> = None;
     let mut mask_margin: Option<Nm> = None;
+    let mut paste = PasteMargin::default();
     let mut clearance: Option<Nm> = None;
     let mut joined_by = None;
     let mut angle = Rotation::ZERO;
@@ -2237,6 +2282,13 @@ pub(crate) fn parse_pad(
                 // until now: 124 pads of the 2623 in this repository's KiCad
                 // files state one, and every one of them was exported with the
                 // board's figure instead.
+                // How far this pad's paste opening runs past its copper, when
+                // the pad states its own; see [`PasteMargin`]. KiCad 5 wrote
+                // the share as `solder_paste_ratio`.
+                "solder_paste_margin" => paste.margin = stated_figure(prop).map(Nm::from_mm),
+                "solder_paste_margin_ratio" | "solder_paste_ratio" => {
+                    paste.ratio_ppm = stated_figure(prop).map(ppm);
+                }
                 "solder_mask_margin" => {
                     if let Ok(list) = prop.list() {
                         if let Some(mm) = list.get(1).and_then(get_f64) {
@@ -2287,6 +2339,7 @@ pub(crate) fn parse_pad(
         layers,
         net_id,
         mask_margin,
+        paste,
         clearance,
         drawn,
         approximated_from,

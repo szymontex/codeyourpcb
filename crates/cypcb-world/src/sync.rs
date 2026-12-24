@@ -1243,6 +1243,10 @@ fn sync_board(
     if let Some(mask) = &board.mask {
         world.set_mask_margin(crate::components::MaskMargin(mask.to_nm()));
     }
+    let paste = paste_margin(&board.paste);
+    if paste.is_stated() {
+        world.set_paste_margin(paste);
+    }
 
     // A stackup is what the design expects to be built, and both parsers have
     // read it since the board block started refusing what it does not
@@ -2386,6 +2390,7 @@ fn convert_footprint_def(fp_def: &FootprintDef, copper_layers: u8) -> Footprint 
                     // boards: the first takes the fabricator's figure, the
                     // second opens the mask to the edge of the copper.
                     mask_margin: p.mask_margin.as_ref().map(|m| m.to_nm()),
+                    paste: paste_margin(&p.paste),
                     clearance: p.clearance.as_ref().map(|c| c.to_nm()),
                     // Copper drawn on the pad, in its own frame, as written.
                     drawn: p.drawn.iter().map(drawn_copper).collect(),
@@ -2565,6 +2570,16 @@ fn drawn_copper(piece: &cypcb_parser::ast::DrawnDef) -> crate::footprint::DrawnC
             centre: at(centre),
             radius: radius.to_nm(),
         },
+    }
+}
+
+/// The paste figures a `paste` phrase states, as the model keeps them.
+fn paste_margin(spec: &cypcb_parser::ast::PasteSpec) -> crate::components::PasteMargin {
+    crate::components::PasteMargin {
+        margin: spec.margin.as_ref().map(|m| m.to_nm()),
+        ratio_ppm: spec
+            .percent
+            .map(|percent| (percent * 10_000.0).round() as i32),
     }
 }
 
