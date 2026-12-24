@@ -23,10 +23,11 @@ use crate::ast::{
     Dimension, DimensionDef, DrawnDef, EdgeConnectorDef, FootprintDef, HatchDef, Identifier,
     ImplementsClause, ImportDef, InterfaceDef, IslandsDef, LayerCoverageDef, LayerType, ModuleDef,
     ModuleInstance, NetAssignment, NetClassDef, NetConstraints, NetDef, OutlineDef, PadDef,
-    PadLayers, PadShape, PadsJoin, PhysicalValue, PinDeclaration, PinId, PinRef, PortConnection,
-    PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile, Span, StackupDef,
-    StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef, Tolerance, ToleranceKind,
-    TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef, ZoneKind,
+    PadLayers, PadShape, PadsJoin, PasteSpec, PhysicalValue, PinDeclaration, PinId, PinRef,
+    PortConnection, PositionExpr, PourFillDef, RotationExpr, SilkDef, SizeProperty, SourceFile,
+    Span, StackupDef, StackupLayer, StackupSheetDef, StringLit, TeardropsProperty, TextDef,
+    Tolerance, ToleranceKind, TraceArc, TraceDef, TraceDirective, TracePath, TraceVia, ZoneDef,
+    ZoneKind,
 };
 use crate::errors::{ParseError, ParseResult};
 use crate::lexer::{tokenize, Token, TokenKind};
@@ -837,6 +838,7 @@ impl<'a> Reader<'a> {
         let mut teardrops = None;
         let mut fab = None;
         let mut mask = None;
+        let mut paste = PasteSpec::default();
 
         while !self.done() && !self.eat(&TokenKind::RBrace) {
             let property_start = self.here();
@@ -880,9 +882,23 @@ impl<'a> Reader<'a> {
                         None => self.unexpected("how far the mask opens past a pad, like `0.05mm`"),
                     }
                 }
+                Some("paste") => {
+                    self.bump();
+                    if let Some(spec) = self.paste_spec() {
+                        paste = spec;
+                    }
+                }
                 _ => self.unknown_property(
                     "board",
-                    &["size", "layers", "stackup", "fab", "teardrops", "mask"],
+                    &[
+                        "size",
+                        "layers",
+                        "stackup",
+                        "fab",
+                        "teardrops",
+                        "mask",
+                        "paste",
+                    ],
                 ),
             }
         }
@@ -892,6 +908,7 @@ impl<'a> Reader<'a> {
             size,
             teardrops,
             mask,
+            paste,
             layers,
             stackup,
             fab,
@@ -1704,6 +1721,13 @@ impl<'a> Reader<'a> {
             None
         };
 
+        // `paste -0.05mm -10%` is the paste opening this pad asks for.
+        let paste = if self.eat_word("paste") {
+            self.paste_spec()?
+        } else {
+            PasteSpec::default()
+        };
+
         // `on copper, mask` is what the pad is on when it is not what its
         // kind is: a surface pad without paste, a stencil window with no
         // copper, a drilled pad left under the mask.
@@ -1734,11 +1758,40 @@ impl<'a> Reader<'a> {
             corner_ratio,
             on,
             mask_margin,
+            paste,
             clearance,
             rotation,
             drawn,
             span: Span::new(start, self.behind()),
         })
+    }
+
+    /// `-0.05mm`, `-10%` or `-0.05mm -10%` after `paste`: how far a paste
+    /// opening runs past a pad, as a distance, a share of each side, or both.
+    fn paste_spec(&mut self) -> Option<PasteSpec> {
+        let percent = TokenKind::Op("%".to_string());
+        let share_next = |reader: &Self| {
+            matches!(
+                reader.tokens.get(reader.at).map(|token| &token.kind),
+                Some(TokenKind::Number(_))
+            ) && reader.tokens.get(reader.at + 1).map(|token| &token.kind) == Some(&percent)
+        };
+        let mut spec = PasteSpec::default();
+        if !share_next(self) {
+            match self.dimension() {
+                Some(margin) => spec.margin = Some(margin),
+                None => {
+                    self.unexpected("how far paste opens past a pad, like `-0.05mm` or `-10%`");
+                    return None;
+                }
+            }
+        }
+        if share_next(self) {
+            let (value, _) = self.number()?;
+            self.bump();
+            spec.percent = Some(value);
+        }
+        Some(spec)
     }
 
     /// The pieces of copper drawn on a pad, up to the closing brace.

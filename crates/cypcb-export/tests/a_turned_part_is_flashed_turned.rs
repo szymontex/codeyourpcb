@@ -40,6 +40,7 @@ fn chip() -> Footprint {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
         mask_margin: None,
+        paste: Default::default(),
         clearance: None,
         drawn: Vec::new(),
         rotation: Rotation::ZERO,

@@ -40,6 +40,7 @@ fn pad(number: &str, y_nm: i64) -> PadDef {
         slot: None,
         layers: vec![Layer::TopCopper],
         mask_margin: None,
+        paste: Default::default(),
         clearance: None,
         drawn: Vec::new(),
         rotation: Rotation::ZERO,

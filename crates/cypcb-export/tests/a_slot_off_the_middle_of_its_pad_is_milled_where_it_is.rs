@@ -42,6 +42,7 @@ fn drill_file(offset: Option<Point>) -> String {
                 slot: Some((Nm::from_mm(2.4), Nm::from_mm(1.0))),
                 layers: vec![Layer::TopCopper, Layer::BottomCopper],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::DEG_90,

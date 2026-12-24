@@ -92,6 +92,7 @@ impl Part {
                     slot: None,
                     layers: self.layers.clone(),
                     mask_margin: self.mask_margin,
+                    paste: Default::default(),
                     clearance: None,
                     drawn: self.drawn.clone(),
                     rotation: Rotation::from_degrees(self.own),

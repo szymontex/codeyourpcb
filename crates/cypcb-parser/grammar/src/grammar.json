@@ -538,6 +538,10 @@
         {
           "type": "SYMBOL",
           "name": "board_mask_property"
+        },
+        {
+          "type": "SYMBOL",
+          "name": "paste_spec"
         }
       ]
     },
@@ -2506,6 +2510,22 @@
           "members": [
             {
               "type": "FIELD",
+              "name": "paste",
+              "content": {
+                "type": "SYMBOL",
+                "name": "paste_spec"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
               "name": "on",
               "content": {
                 "type": "SYMBOL",
@@ -2823,6 +2843,90 @@
             "type": "SYMBOL",
             "name": "dimension"
           }
+        }
+      ]
+    },
+    "paste_spec": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "STRING",
+          "value": "paste"
+        },
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "SEQ",
+              "members": [
+                {
+                  "type": "FIELD",
+                  "name": "margin",
+                  "content": {
+                    "type": "SYMBOL",
+                    "name": "dimension"
+                  }
+                },
+                {
+                  "type": "CHOICE",
+                  "members": [
+                    {
+                      "type": "FIELD",
+                      "name": "share",
+                      "content": {
+                        "type": "SYMBOL",
+                        "name": "paste_share"
+                      }
+                    },
+                    {
+                      "type": "BLANK"
+                    }
+                  ]
+                }
+              ]
+            },
+            {
+              "type": "FIELD",
+              "name": "share",
+              "content": {
+                "type": "SYMBOL",
+                "name": "paste_share"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    "paste_share": {
+      "type": "SEQ",
+      "members": [
+        {
+          "type": "CHOICE",
+          "members": [
+            {
+              "type": "FIELD",
+              "name": "sign",
+              "content": {
+                "type": "STRING",
+                "value": "-"
+              }
+            },
+            {
+              "type": "BLANK"
+            }
+          ]
+        },
+        {
+          "type": "FIELD",
+          "name": "value",
+          "content": {
+            "type": "SYMBOL",
+            "name": "number"
+          }
+        },
+        {
+          "type": "STRING",
+          "value": "%"
         }
       ]
     },

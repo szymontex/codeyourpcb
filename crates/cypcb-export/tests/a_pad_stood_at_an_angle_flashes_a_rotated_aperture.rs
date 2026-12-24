@@ -53,6 +53,7 @@ fn one_pad_footprint(name: &str, shape: PadShape, w: f64, h: f64, own: Rotation)
             slot: None,
             layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: own,

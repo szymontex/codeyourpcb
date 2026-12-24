@@ -57,6 +57,7 @@ board my_circuit {
 - `stackup`: What the fabricator presses together, top to bottom (optional)
 - `teardrops`: Fillet the joins where tracks meet pads (optional)
 - `mask`: How far the solder mask opens past every pad that states none (optional)
+- `paste`: How far the solder paste opens past every pad that states none (optional)
 
 ### Mask margin
 
@@ -76,6 +77,30 @@ and `from-kicad` writes it here. A KiCad part can state one for its own pads,
 `(footprint ... (solder_mask_margin ...))`; `from-kicad` writes it as `mask` on
 each of those pads that states none, and `to-kicad` writes every pad's own
 margin back on the pad.
+
+### Paste margin
+
+```
+board sensor {
+    size 24mm x 12mm
+    layers 2
+    paste -0.05mm -10%
+}
+```
+
+`paste` says how far a stencil opening runs past the copper of every pad
+that does not say its own: a distance every edge moves, a share of its own
+side each edge moves, or both, as `paste -0.05mm`, `paste -10%` or
+`paste -0.05mm -10%`. A pad says its own the same way, after its size and
+any `mask` and `clearance`: `pad 1 rect at 0mm, 0mm size 1mm x 2mm paste -20%`.
+The distance and the share are taken apart, each from the pad, else the
+board. Each side of an opening is that side plus twice the distance plus
+twice the share of that side, and an opening that comes to nothing is left
+out. A board that says nothing is printed by the fabricator's reduction. A
+KiCad board keeps the figures as `pad_to_paste_clearance` and
+`pad_to_paste_clearance_ratio`, a pad or a part as `solder_paste_margin` and
+`solder_paste_margin_ratio`; `from-kicad` writes a part's on each of its pads
+that states none, and `to-kicad` writes them back.
 
 ### Teardrops
 

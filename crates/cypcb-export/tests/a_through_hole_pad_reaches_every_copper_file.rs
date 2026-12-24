@@ -54,6 +54,7 @@ fn board(through_hole: bool) -> (BoardWorld, FootprintLibrary) {
                     vec![Layer::TopCopper]
                 },
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

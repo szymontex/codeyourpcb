@@ -44,6 +44,7 @@ fn footprint(name: &str, w: f64, h: f64, ratio: u8, margin: Option<f64>) -> Foot
             slot: None,
             layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
             mask_margin: margin.map(Nm::from_mm),
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,

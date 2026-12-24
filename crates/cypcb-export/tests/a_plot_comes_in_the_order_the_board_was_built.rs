@@ -40,6 +40,7 @@ fn land() -> Footprint {
             slot: None,
             layers: vec![Layer::TopCopper, Layer::BottomCopper],
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,

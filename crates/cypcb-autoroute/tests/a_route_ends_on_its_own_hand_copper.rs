@@ -53,6 +53,7 @@ fn board_with_j2_on(
                     slot: None,
                     layers: vec![layer],
                     mask_margin: None,
+                    paste: Default::default(),
                     clearance: None,
                     drawn: Vec::new(),
                     rotation: Rotation::ZERO,

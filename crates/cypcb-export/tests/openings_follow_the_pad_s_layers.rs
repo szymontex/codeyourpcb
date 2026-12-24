@@ -66,6 +66,7 @@ fn pad(layers: Vec<Layer>, drill: Option<f64>) -> PadDef {
         slot: None,
         layers,
         mask_margin: None,
+        paste: Default::default(),
         clearance: None,
         drawn: Vec::new(),
         rotation: Rotation::ZERO,

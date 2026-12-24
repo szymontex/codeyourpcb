@@ -552,6 +552,7 @@ impl PadInfo {
             slot: pad.slot_nm.map(|(w, h)| (Nm(w), Nm(h))),
             layers,
             mask_margin: None,
+            paste: Default::default(),
             clearance: None,
             drawn: Vec::new(),
             rotation: Rotation::ZERO,

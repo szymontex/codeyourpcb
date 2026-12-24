@@ -43,6 +43,7 @@ fn board(part: Rotation, pad: Rotation) -> BoardWorld {
                 slot: None,
                 layers: vec![Layer::TopCopper, Layer::TopMask, Layer::TopPaste],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: pad,

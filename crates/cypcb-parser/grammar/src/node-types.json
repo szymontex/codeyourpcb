@@ -258,6 +258,10 @@
           "named": true
         },
         {
+          "type": "paste_spec",
+          "named": true
+        },
+        {
           "type": "size_property",
           "named": true
         },
@@ -1475,6 +1479,16 @@
           }
         ]
       },
+      "paste": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "paste_spec",
+            "named": true
+          }
+        ]
+      },
       "rotation": {
         "multiple": false,
         "required": false,
@@ -1574,6 +1588,58 @@
     "type": "pad_shape",
     "named": true,
     "fields": {}
+  },
+  {
+    "type": "paste_share",
+    "named": true,
+    "fields": {
+      "sign": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "-",
+            "named": false
+          }
+        ]
+      },
+      "value": {
+        "multiple": false,
+        "required": true,
+        "types": [
+          {
+            "type": "number",
+            "named": true
+          }
+        ]
+      }
+    }
+  },
+  {
+    "type": "paste_spec",
+    "named": true,
+    "fields": {
+      "margin": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "dimension",
+            "named": true
+          }
+        ]
+      },
+      "share": {
+        "multiple": false,
+        "required": false,
+        "types": [
+          {
+            "type": "paste_share",
+            "named": true
+          }
+        ]
+      }
+    }
   },
   {
     "type": "path_point",

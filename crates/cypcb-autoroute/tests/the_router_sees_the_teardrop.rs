@@ -45,6 +45,7 @@ fn board(asked: bool) -> (BoardWorld, FootprintLibrary) {
                 slot: None,
                 layers: vec![Layer::TopCopper],
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

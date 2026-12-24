@@ -42,6 +42,7 @@ fn part(width: f64, height: f64) -> Footprint {
         slot: None,
         layers: vec![Layer::TopCopper, Layer::TopMask],
         mask_margin: None,
+        paste: Default::default(),
         clearance: None,
         drawn: Vec::new(),
         rotation: Rotation::ZERO,

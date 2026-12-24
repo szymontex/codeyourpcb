@@ -1,0 +1,41 @@
+// paste-margin.cypcb - how far the solder paste opens past a pad.
+//
+// A stencil opening is usually drawn in from the pad's copper, so the paste
+// printed on a fine pitch part does not run into its neighbour. How far is a
+// distance every edge moves, a share of its own side each edge moves, or
+// both. The board states it for every pad that states none, and a pad can
+// state its own with `paste` on the pad:
+//
+//   paste -0.05mm -10%        the board's figures for every pad that says none
+//   paste -20%                a pad's own share; the distance stays the board's
+//
+// Each side of an opening is that side plus twice the distance plus twice the
+// share of that side. Here the 1 x 2 mm pad 2 opens at 0.7 x 1.5 mm and pad 1,
+// asking for -20%, at 0.5 x 1.1 mm. KiCad keeps the same figures as
+// `pad_to_paste_clearance` and `solder_paste_margin`.
+//
+// Check it with:
+//   cypcb check examples/paste-margin.cypcb
+//
+// It reports 2 unconnected pins - nothing is wired to the pads - and exits 1.
+// The paste is not what it is complaining about; `cypcb export` writes the two
+// openings into the top paste file.
+
+version 1
+
+board paste_margin {
+    size 20mm x 12mm
+    layers 2
+    paste -0.05mm -10%
+}
+
+footprint TWO_LANDS {
+    description "Two 1 x 2 mm lands 4 mm apart"
+    courtyard 6mm x 3mm
+    pad 1 rect at -2mm, 0mm size 1mm x 2mm paste -20%
+    pad 2 rect at 2mm, 0mm size 1mm x 2mm
+}
+
+component J1 connector "TWO_LANDS" {
+    at 10mm, 6mm
+}

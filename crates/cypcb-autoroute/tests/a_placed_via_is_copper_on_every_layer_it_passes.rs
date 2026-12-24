@@ -49,6 +49,7 @@ fn board(
                 slot: None,
                 layers,
                 mask_margin: None,
+                paste: Default::default(),
                 clearance: None,
                 drawn: Vec::new(),
                 rotation: Rotation::ZERO,

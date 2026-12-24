@@ -61,6 +61,11 @@ fn locked_token(locked: bool) -> &'static str {
     }
 }
 
+/// A share kept in millionths, as KiCad writes a ratio.
+fn share(ppm: i32) -> String {
+    mm(Nm(ppm as i64))
+}
+
 fn mm(nm: Nm) -> String {
     let value = nm.0 as f64 / 1_000_000.0;
     let text = format!("{value:.6}");
@@ -520,10 +525,19 @@ pub fn write_board_with_rules(
     let mask_margin = world
         .mask_margin()
         .or(rules.as_ref().map(|rules| rules.mask_expansion));
-    if mask_margin.is_some() || stackup.is_some() {
+    // So does the paste it states for every pad that, with its part, states
+    // none.
+    let paste = world.paste_margin();
+    if mask_margin.is_some() || stackup.is_some() || paste.is_stated() {
         let _ = writeln!(out, "  (setup");
         if let Some(margin) = mask_margin {
             let _ = writeln!(out, "    (pad_to_mask_clearance {})", mm(margin));
+        }
+        if let Some(margin) = paste.margin {
+            let _ = writeln!(out, "    (pad_to_paste_clearance {})", mm(margin));
+        }
+        if let Some(ratio) = paste.ratio_ppm {
+            let _ = writeln!(out, "    (pad_to_paste_clearance_ratio {})", share(ratio));
         }
         if let Some(stackup) = &stackup {
             write_stackup(&mut out, stackup, copper_layers);
@@ -838,6 +852,13 @@ fn write_footprints(
             // Left out, KiCad opens the pad by the board's figure.
             if let Some(margin) = pad.mask_margin {
                 let _ = write!(out, " (solder_mask_margin {})", mm(margin));
+            }
+            // The paste it asks for, its part's included, the same way.
+            if let Some(margin) = pad.paste.margin {
+                let _ = write!(out, " (solder_paste_margin {})", mm(margin));
+            }
+            if let Some(ratio) = pad.paste.ratio_ppm {
+                let _ = write!(out, " (solder_paste_margin_ratio {})", share(ratio));
             }
             if !pad.drawn.is_empty() {
                 let anchor = if pad.shape == PadShape::Circle {
